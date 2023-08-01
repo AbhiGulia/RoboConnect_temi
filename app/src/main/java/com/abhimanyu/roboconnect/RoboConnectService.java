@@ -1,4 +1,4 @@
-package com.example.roboconnect;
+package com.abhimanyu.roboconnect;
 
 import android.app.Service;
 import android.content.Intent;
@@ -20,7 +20,6 @@ import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;

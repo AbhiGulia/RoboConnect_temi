@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.roboconnect"
+    namespace = "com.abhimanyu.roboconnect"
     compileSdk = 33
 
     defaultConfig {
-        applicationId = "com.example.roboconnect"
+        applicationId = "com.abhimanyu.roboconnect"
         minSdk = 23
         targetSdk = 33
         versionCode = 1
@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.appcompat)
     implementation(libs.material)
     implementation(libs.org.eclipse.paho.client.mqttv3)
+    implementation(libs.temisdk)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.espresso.core)

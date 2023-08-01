@@ -1,4 +1,4 @@
-package com.example.roboconnect;
+package com.abhimanyu.roboconnect;
 
 import org.junit.Test;
 

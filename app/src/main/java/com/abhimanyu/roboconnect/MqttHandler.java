@@ -1,10 +1,9 @@
-package com.example.roboconnect;
+package com.abhimanyu.roboconnect;
 
 import java.lang.annotation.Retention;
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.content.Context;
-import android.os.Handler;
 import android.util.Log;
 import android.widget.Toast;
 
