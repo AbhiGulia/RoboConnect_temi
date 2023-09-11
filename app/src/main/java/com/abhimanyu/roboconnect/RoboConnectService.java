@@ -11,6 +11,15 @@ import android.widget.Toast;
 
 //import com.google.gson.Gson;
 
+import androidx.annotation.NonNull;
+
+import com.robotemi.sdk.Robot;
+import com.robotemi.sdk.face.ContactModel;
+import com.robotemi.sdk.face.OnFaceRecognizedListener;
+import com.robotemi.sdk.listeners.OnGoToLocationStatusChangedListener;
+import com.robotemi.sdk.listeners.OnRobotReadyListener;
+
+
 import org.eclipse.paho.client.mqttv3.DisconnectedBufferOptions;
 import org.eclipse.paho.client.mqttv3.IMqttActionListener;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
@@ -23,16 +32,22 @@ import org.eclipse.paho.client.mqttv3.MqttMessage;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.Semaphore;
 
 
-public class RoboConnectService extends Service {
+public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener {
     private final String[] MqttProtocol = new String[]{"wss", "ssl", "tcp"};
     private SharedPreferences.Editor ManageServiceEditor;
     private Handler handler = new Handler();
     private TreeMap<String, String> appNamesPackagePair;
-    private String MQTTBaseTopic = "RoboConnect/TemiRobot/";
+    private String MQTTBaseTopic = "RoboConnect/TemiRobot";
     private MqttHandler mqttHandler;
-    private String ListVerifier = "";
+    private String msgVerifier = "MsgFromTemiRobot::";
+    private String currentApp = "", currentLocation = "";
+    private Robot robot;
+
+    private final Semaphore executeSemaphore = new Semaphore(1, true);
+    private long timeSinceSemaphore = System. currentTimeMillis();
 
 
     @Override
@@ -52,8 +67,7 @@ public class RoboConnectService extends Service {
             appNamesPackagePair.put(packageInfo.applicationInfo.loadLabel(getPackageManager()).toString(), packageName);
         }
 
-        ListVerifier += "TemiRobotAppList";
-        String AppListToSend = "TemiRobotAppList::";
+        String AppListToSend = msgVerifier;
         for (Map.Entry<String, String> node : appNamesPackagePair.entrySet()) {
             if(node.getKey().equals(appNamesPackagePair.lastKey()))
                 AppListToSend += node.getKey() + "=" + node.getKey();
@@ -61,41 +75,40 @@ public class RoboConnectService extends Service {
                 AppListToSend += node.getKey() + "=" + node.getKey() + ",";
         }
 
-
-
-        IMqttMessageListener LaunchApp = new IMqttMessageListener(){
-            @Override
-            public void messageArrived(String topic, MqttMessage message) throws Exception {
-                try {
-                    Log.d(topic,message.toString());
-                    String packagename = appNamesPackagePair.get(message.toString());
-                    if(packagename !=null) {
-                        Intent launchApp = getPackageManager().getLaunchIntentForPackage(packagename);
-                        startActivity(launchApp);
-                    } else {
-                        Log.e("Launch App", "The received message doesn't contain a valid app name");
-                    }
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
+        String locationListToSend = msgVerifier;
+        List<String> savedLocations = robot.getLocations();
+        for(String location : savedLocations){
+            if(location.equals(savedLocations.get(savedLocations.size()-1))){
+                locationListToSend += location + "=" + location;
             }
-        };
+            else{
+                locationListToSend += location + "=" + location + ",";
+            }
+        }
 
         mqttHandler.addNode("launchHandler", "Launch Handler", "Handler");
         mqttHandler.addProperty("launchHandler", "launchApp", "Launch App", "string", "", "true");
         mqttHandler.addProperty("launchHandler", "serviceGoTo", "Go-To Location", "string", "", "true");
+        mqttHandler.addProperty("launchHandler", "serviceFollowMe", "Follow Me", "string", "", "true");
+        mqttHandler.addProperty("launchHandler", "serviceFaceRecognition", "Recognise Face", "string", "", "true");
 
         mqttHandler.addNode("verifier", "Verification Handler", "Handler");
-        mqttHandler.addProperty("verifier", "verificationList", "verification List", "string", "", "false");
+        mqttHandler.addProperty("verifier", "verifier", "verification Code", "string", "", "false");
 
         boolean sub = mqttHandler.MqttSubscribe("/launchHandler/launchApp", 2, LaunchApp, true);
-        mqttHandler.MqttSubscribe("RoboConnect/TemiRobot/test", 2, LaunchApp, false);
+        sub = mqttHandler.MqttSubscribe("/launchHandler/serviceGoTo", 2, gotolocation, true);
+        sub = mqttHandler.MqttSubscribe("/launchHandler/serviceFollowMe", 2, FollowMe, true);
+        sub = mqttHandler.MqttSubscribe("/launchHandler/serviceFaceRecognition", 2, FaceRecognition, true);
 
 
-        mqttHandler.InitDevice("RoboConnect/TemiRobot", "4.0.0", "Temi Robot", "");
+        mqttHandler.InitDevice(MQTTBaseTopic, "4.0.0", "Temi Robot", "");
 
-        mqttHandler.MqttPublish("/launchHandler/launchApp", AppListToSend, 1, false);
-        mqttHandler.MqttPublish("/verifier/verificationList", ListVerifier, 1, false);
+        mqttHandler.MqttPublish("/verifier/verifier", msgVerifier, 1, true);
+        mqttHandler.MqttPublish("/launchHandler/launchApp", AppListToSend, 1, true);
+        mqttHandler.MqttPublish("/launchHandler/serviceGoTo", locationListToSend, 1, true);
+        mqttHandler.MqttPublish("/launchHandler/serviceFollowMe", msgVerifier+"ON=ON,OFF=OFF", 1, true);
+        mqttHandler.MqttPublish("/launchHandler/serviceFaceRecognition", msgVerifier+"ON=ON,OFF=OFF", 1, true);
+
 
         /*handler.postDelayed(new Runnable() {
             @Override
@@ -126,6 +139,8 @@ public class RoboConnectService extends Service {
 
     @Override
     public void onCreate() {
+
+        robot = Robot.getInstance();
         // Initialize the service.
         SharedPreferences mqttsharedPreferences = getSharedPreferences("MqttCredentials", MODE_PRIVATE);
         SharedPreferences ManageServiceSharedPreferences = getSharedPreferences("Service_preferences", MODE_PRIVATE);
@@ -155,7 +170,7 @@ public class RoboConnectService extends Service {
         //Todo: talk with professor about setCleanSession ture or false
         connectOptions.setCleanSession(true);
         connectOptions.setAutomaticReconnect(true);
-        connectOptions.setMaxInflight(30);
+        connectOptions.setMaxInflight(50);
 
         if(Authentication){
             connectOptions.setUserName(LoginID);
@@ -229,8 +244,99 @@ public class RoboConnectService extends Service {
         Log.e("RoboConnect service","Service Destroyed");
     }
 
+    IMqttMessageListener LaunchApp = new IMqttMessageListener(){
+        @Override
+        public void messageArrived(String topic, MqttMessage message) throws Exception {
+            try {
 
+                Log.d(topic,message.toString());
+                String packagename = appNamesPackagePair.get(message.toString());
+                if(packagename !=null) {
+                    executeSemaphore.acquire();
+                    Intent launchApp = getPackageManager().getLaunchIntentForPackage(packagename);
+                    startActivity(launchApp);
+                    giveSemaphore();
+                } else {
+                    Log.e("Launch App", "The received message doesn't contain a valid app name");
+                }
 
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+    };
+
+    IMqttMessageListener gotolocation = new IMqttMessageListener(){
+        @Override
+        public void messageArrived(String topic, MqttMessage message) throws Exception {
+            try{
+                Log.d(topic,message.toString());
+                if(robot.getLocations().contains(message.toString())){
+                    executeSemaphore.acquire();
+                    Log.d("GoTo Service", "semaphore acquired");
+                    robot.addOnGoToLocationStatusChangedListener(RoboConnectService.this);
+                    robot.goTo(message.toString(), false, null, null);
+                }else{
+                    Log.e("GoTo Service", "unable to find location : " + message.toString() + " in current location list");
+                }
+            }catch (Exception e){
+                e.printStackTrace();
+            }
+        }
+    };
+    @Override
+    public void onGoToLocationStatusChanged(@NonNull String location, @NonNull String status, int descriptionId, @NonNull String description) {
+        if(status.equals(OnGoToLocationStatusChangedListener.COMPLETE)){
+            robot.removeOnGoToLocationStatusChangedListener(this);
+            giveSemaphore();
+            Log.d("GoTo Service", "semaphore released");
+        }
+    }
+
+    IMqttMessageListener FollowMe = new IMqttMessageListener(){
+        @Override
+        public void messageArrived(String topic, MqttMessage message) throws Exception {
+            Log.d(topic, message.toString());
+            if(message.toString().equals("ON")){
+                executeSemaphore.acquire();
+                Log.d("FollowMe", "semaphore acquired");
+                robot.beWithMe();
+                giveSemaphore();
+                Log.d("FollowMe", "semaphore released");
+            }
+        }
+    };
+
+    IMqttMessageListener FaceRecognition = new IMqttMessageListener(){
+        @Override
+        public void messageArrived(String topic, MqttMessage message) throws Exception {
+            Log.d(topic, message.toString());
+            if(message.toString().equals("ON")){
+                executeSemaphore.acquire();
+                Log.d("FaceRecognition", "semaphore acquired");
+                robot.addOnFaceRecognizedListener(RoboConnectService.this);
+                robot.startFaceRecognition();
+
+            }
+        }
+    };
+    @Override
+    public void onFaceRecognized(@NonNull List<ContactModel> list) {
+        robot.removeOnFaceRecognizedListener(this);
+        giveSemaphore();
+        Log.d("FaceRecognition", "semaphore released");
+    }
+
+    private void giveSemaphore(){
+        if(executeSemaphore.availablePermits()<1){
+            executeSemaphore.release();
+        }
+    }
+
+    @Override
+    public void onRobotReady(boolean b) {
+
+    }
 }
 
 

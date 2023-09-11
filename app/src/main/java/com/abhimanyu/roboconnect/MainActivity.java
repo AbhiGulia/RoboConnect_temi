@@ -4,6 +4,8 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.text.Editable;
@@ -22,7 +24,10 @@ import androidx.appcompat.widget.SwitchCompat;
 
 import com.google.android.material.textfield.TextInputLayout;
 
-public class MainActivity extends AppCompatActivity {
+import com.robotemi.sdk.Robot;
+import com.robotemi.sdk.listeners.OnRobotReadyListener;
+
+public class MainActivity extends AppCompatActivity implements OnRobotReadyListener {
 
     final boolean[] Authentication = new boolean[1];
     final int[] ProtocolSelection = new int[1];
@@ -32,6 +37,7 @@ public class MainActivity extends AppCompatActivity {
     private Button StartServiceButton;
     private TextInputLayout LoginTextInputLayout, PasswordTextInputlayout;
     private Handler handler = new Handler();
+    private final Robot robot = Robot.getInstance();
 
 
     @Override
@@ -247,6 +253,20 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+    }
+
+    @Override
+    public void onRobotReady(boolean isReady) {
+        if(isReady){
+            try {
+
+                ActivityInfo activityInfo = getPackageManager().getActivityInfo(this.getComponentName(), PackageManager.GET_META_DATA);
+                // Robot.getInstance().onStart() method may change the visibility of top bar.
+                robot.onStart(activityInfo);
+            } catch (PackageManager.NameNotFoundException e) {
+                e.printStackTrace();
+            }
+        }
     }
 
 

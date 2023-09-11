@@ -10,14 +10,11 @@
 
     <application
         android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.RoboConnect"
-        tools:targetApi="23"
         >
         <!-- Adding this meta-data is required in order to display this app in temi's launcher app -->
         <meta-data
@@ -26,6 +23,17 @@
         <meta-data
             android:name="com.robotemi.sdk.metadata.OPEN_WITHOUT_INTERNET"
             android:value="true" />
+
+        <meta-data
+            android:name="com.robotemi.sdk.metadata.KIOSK"
+            android:value="true" />
+
+        <meta-data
+            android:name="@string/metadata_permissions"
+            android:value="com.robotemi.permission.face_recognition,
+                           com.robotemi.permission.map,
+                           com.robotemi.permission.settings,
+                           com.robotemi.permission.sequence" />
 
         <receiver
             android:name=".BootReceiver"

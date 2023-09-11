@@ -53,7 +53,7 @@ public class MqttHandler {
 
             /* Last will will be used in case of an ungraceful disconnect */
             //Todo: this may create an error on runtime. create private connectOptions and use this keyword and update setWill to that variable
-            connectOptions.setWill(mqttBaseTopic + "/$state", "lost".getBytes(), 2, false);
+            connectOptions.setWill(mqttBaseTopic + "/$state", "lost".getBytes(), 1, false);
 
             // Initialize the MQTT client
             //Todo: check different MqttAsyncClient initializations
@@ -127,7 +127,6 @@ public class MqttHandler {
         if (mqttClient != null && mqttClient.isConnected()) {
             try {
                 mqttClient.publish(mqttBaseTopic + "/$state", MqttHandler.INIT.getBytes(StandardCharsets.UTF_8), 1, true);
-
                 mqttClient.publish(mqttBaseTopic + "/$homie", version.getBytes(StandardCharsets.UTF_8), 1, true);
                 mqttClient.publish(mqttBaseTopic + "/$name", deviceName.getBytes(StandardCharsets.UTF_8), 1, true);
                 mqttClient.publish(mqttBaseTopic + "/$extensions", extentions.getBytes(StandardCharsets.UTF_8), 1, true);

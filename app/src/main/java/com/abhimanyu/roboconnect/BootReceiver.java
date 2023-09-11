@@ -6,21 +6,34 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.util.Log;
+import android.widget.Toast;
+
+import com.robotemi.sdk.Robot;
+import com.robotemi.sdk.listeners.OnRobotReadyListener;
 
 import java.util.Objects;
 
-public class BootReceiver extends BroadcastReceiver {
-
+public class BootReceiver extends BroadcastReceiver implements OnRobotReadyListener {
+   // Context context;
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (Objects.equals(intent.getAction(), Intent.ACTION_BOOT_COMPLETED)) {
-            SharedPreferences ManageServiceSharedPreferences = context.getSharedPreferences("Service_preferences", MODE_PRIVATE);
-            // Start the service when the device boots up
-            if(ManageServiceSharedPreferences.getBoolean("StartService", false)) {
-                Intent serviceIntent = new Intent(context, RoboConnectService.class);
-                context.startService(serviceIntent);
-            }
-        }
+        //this.context = context;
+        Log.d("BOOT", "device booted");
+        Robot.getInstance().addOnRobotReadyListener(this);
+    }
+
+    @Override
+    public void onRobotReady(boolean isReady) {
+       /* SharedPreferences ManageServiceSharedPreferences = context.getSharedPreferences("Service_preferences", MODE_PRIVATE);
+        // Start the service when the device boots up
+        if(ManageServiceSharedPreferences.getBoolean("StartService", false)) {
+            Intent serviceIntent = new Intent(context, RoboConnectService.class);
+            context.startService(serviceIntent);
+            Log.d("BOOT", "Service Started");
+        }*/
+        Log.d("BOOT", "Robot is ready");
+        Robot.getInstance().removeOnRobotReadyListener(this);
     }
 }
 
