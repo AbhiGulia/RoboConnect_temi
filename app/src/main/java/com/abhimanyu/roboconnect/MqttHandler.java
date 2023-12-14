@@ -24,15 +24,16 @@ import java.nio.charset.StandardCharsets;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 public class MqttHandler {
     private Context context;
     public static final String WSS = "wss", SSL = "ssl", TCP = "tcp";
 
-    private String brokerUri, clientId;
+    private final String brokerUri, clientId;
     private MqttAsyncClient mqttClient;
     private IMqttToken connectToken;
-    private  LinkedHashMap<String, String> nodeInfo = new LinkedHashMap<>(), propertyInfo = new LinkedHashMap<>();
+    private  final LinkedHashMap<String, String> nodeInfo = new LinkedHashMap<>(), propertyInfo = new LinkedHashMap<>();
     private String mqttBaseTopic = "RoboConnect/TemiRobot";
     private String nodes = "";
 
@@ -105,8 +106,8 @@ public class MqttHandler {
         }
     }
     public boolean addProperty(String node, String property, String name, String datatype, String format, String settable){
-        if(nodes.contains(node) && !nodeInfo.get("/" + node + "/$properties").contains(property)){
-            if(nodeInfo.get("/" + node + "/$properties").isEmpty())
+        if(nodes.contains(node) && !Objects.requireNonNull(nodeInfo.get("/" + node + "/$properties")).contains(property)){
+            if(Objects.requireNonNull(nodeInfo.get("/" + node + "/$properties")).isEmpty())
                 nodeInfo.put("/" + node + "/$properties", nodeInfo.get("/" + node + "/$properties") + property);
             else nodeInfo.put("/" + node + "/$properties", nodeInfo.get("/" + node + "/$properties") + "," + property);
             propertyInfo.put("/" + node + "/" + property + "/$name", name);
