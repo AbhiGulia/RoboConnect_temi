@@ -111,7 +111,7 @@ public class MqttHandler {
             else nodeInfo.put("/" + node + "/$properties", nodeInfo.get("/" + node + "/$properties") + "," + property);
             propertyInfo.put("/" + node + "/" + property + "/$name", name);
             propertyInfo.put("/" + node + "/" + property + "/$settable", settable);
-            propertyInfo.put("/" + node + "/" + property + "/format", format);
+            propertyInfo.put("/" + node + "/" + property + "/$format", format);
             propertyInfo.put("/" + node + "/" + property + "/$datatype", datatype);
 
             return true;
