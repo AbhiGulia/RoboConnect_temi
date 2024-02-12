@@ -9,6 +9,8 @@ import android.os.IBinder;
 import android.content.SharedPreferences;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -20,10 +22,14 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 
 import com.robotemi.sdk.Robot;
+import com.robotemi.sdk.TtsRequest;
 import com.robotemi.sdk.face.ContactModel;
 import com.robotemi.sdk.face.OnFaceRecognizedListener;
 import com.robotemi.sdk.listeners.OnGoToLocationStatusChangedListener;
 import com.robotemi.sdk.listeners.OnRobotReadyListener;
+import com.robotemi.sdk.navigation.listener.OnCurrentPositionChangedListener;
+import com.robotemi.sdk.navigation.model.Position;
+import com.robotemi.sdk.permission.Permission;
 
 
 import org.eclipse.paho.client.mqttv3.DisconnectedBufferOptions;
@@ -35,30 +41,41 @@ import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 
+import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.TreeMap;
 import java.util.concurrent.Semaphore;
 
+import me.grantland.widget.AutofitHelper;
 
-public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener {
+
+public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener, OnCurrentPositionChangedListener {
     private final String[] MqttProtocol = new String[]{"wss", "ssl", "tcp"};
     private SharedPreferences.Editor ManageServiceEditor;
     private Handler handler = new Handler();
     private TreeMap<String, String> appNamesPackagePair;
-    private String MQTTBaseTopic = "RoboConnect/TemiRobot";
+    private String MQTTBaseTopic = "RoboConnect/";
+    private String clientid = "TemiRobot";
     private MqttHandler mqttHandler;
     private String currentApp = "", currentLocation = "";
     private Robot robot;
 
     private final Semaphore executeSemaphore = new Semaphore(1, true);
     private long timeSinceSemaphore = System. currentTimeMillis();
+    private boolean blocking = true;
+    private final Queue<FuncParamMap> executorQueue = new LinkedList<>();
 
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+
+        robot.addOnGoToLocationStatusChangedListener(RoboConnectService.this);
+        robot.addOnFaceRecognizedListener(RoboConnectService.this);
 
         // Get a list of all installed apps
         List<PackageInfo> packageInfos = getPackageManager().getInstalledPackages(0);
@@ -77,45 +94,54 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         StringBuffer AppListToSend = new StringBuffer();
         for (Map.Entry<String, String> node : appNamesPackagePair.entrySet()) {
             if(node.getKey().equals(appNamesPackagePair.lastKey()))
-                AppListToSend.append(node.getKey()).append("=").append(node.getKey());
+                AppListToSend.append(node.getKey());
             else
-                AppListToSend.append(node.getKey()).append("=").append(node.getKey()).append(",");
+                AppListToSend.append(node.getKey()).append(",");
         }
 
         StringBuffer locationListToSend = new StringBuffer();
         List<String> savedLocations = robot.getLocations();
         for(String location : savedLocations){
             if(location.equals(savedLocations.get(savedLocations.size()-1))){
-                locationListToSend.append(location).append("=").append(location);
+                locationListToSend.append(location);
             }
             else{
-                locationListToSend.append(location).append("=").append(location).append(",");
+                locationListToSend.append(location).append(",");
             }
         }
+        Log.d("apps", AppListToSend.toString().split(",")[0]);
 
-        mqttHandler.addNode("launchHandler", "Launch Handler", "Handler");
-        mqttHandler.addProperty("launchHandler", "launchApp", "Launch App", "string", "", "true");
-        mqttHandler.addProperty("launchHandler", "serviceGoTo", "Go-To Location", "string", "", "true");
-        mqttHandler.addProperty("launchHandler", "serviceFollowMe", "Follow Me", "enum", "start,abort", "true");
-        mqttHandler.addProperty("launchHandler", "serviceFaceRecognition", "Recognise Face", "string", "", "true");
+        mqttHandler.addNode("serviceHandler", "Service Handler", "Handler");
+        mqttHandler.addProperty("serviceHandler", "App", "App", "enum", AppListToSend.toString(), 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceGoTo", "Go-To Location", "enum", locationListToSend.toString(), 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceFollowMe", "Follow Me", "enum", "start,abort", 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceFaceRecognition", "Recognise Face", "string", "", 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceTellUser", "Tell User", "string", "", 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceAskUser", "Ask User", "string", "", 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceBlocking", "Blocking", "enum", "on,off", 2, messageListener);
 
         mqttHandler.addNode("statusHandler", "Status Handler", "Handler");
-        mqttHandler.addProperty("statusHandler", "battery", "Battery Level", "string", "", "false");
+        mqttHandler.addProperty("statusHandler", "batteryStatus", "Battery Status", "string", "");
+        mqttHandler.addProperty("statusHandler", "askUserResult", "Ask User Result", "string", "");
+        mqttHandler.addProperty("statusHandler", "LocationStatus", "Location Status", "string", "");
+        mqttHandler.addProperty("statusHandler", "PositionStatus", "Position Status", "string", "");
 
-        boolean sub = mqttHandler.MqttSubscribe("/launchHandler/launchApp", 2, LaunchApp, true);
-        sub = mqttHandler.MqttSubscribe("/launchHandler/serviceGoTo", 2, gotolocation, true);
-        sub = mqttHandler.MqttSubscribe("/launchHandler/serviceFollowMe", 2, FollowMe, true);
-        sub = mqttHandler.MqttSubscribe("/launchHandler/serviceFaceRecognition", 2, FaceRecognition, true);
-        sub = mqttHandler.MqttSubscribe("/launchHandler/serviceAskUser", 2, AskUser, true);
+        /*boolean sub = mqttHandler.MqttSubscribe("/serviceHandler/App", 2, messageListener, true);
+        sub = mqttHandler.MqttSubscribe("/serviceHandler/serviceGoTo", 2, messageListener, true);
+        sub = mqttHandler.MqttSubscribe("/serviceHandler/serviceFollowMe", 2, messageListener, true);
+        sub = mqttHandler.MqttSubscribe("/serviceHandler/serviceFaceRecognition", 2, messageListener, true);
+        sub = mqttHandler.MqttSubscribe("/serviceHandler/serviceAskUser", 2, messageListener, true);
+        sub = mqttHandler.MqttSubscribe("/serviceHandler/serviceBlocking", 2, messageListener, true);*/
 
 
-        mqttHandler.InitDevice(MQTTBaseTopic, "4.0.0", "Temi Robot", "");
+        mqttHandler.InitDevice("Temi Robot", "4.0.0",  "");
 
 
-        mqttHandler.MqttPublish("/launchHandler/launchApp", AppListToSend.toString(), 1, true);
-        mqttHandler.MqttPublish("/launchHandler/serviceGoTo", locationListToSend.toString(), 1, true);
-        mqttHandler.MqttPublish("/launchHandler/serviceFollowMe", "", 1, true);
-        mqttHandler.MqttPublish("/launchHandler/serviceFaceRecognition", "ON=ON,OFF=OFF", 1, true);
+        //mqttHandler.MqttPublish("/serviceHandler/App", AppListToSend.toString(), 1, true);
+        //mqttHandler.MqttPublish("/serviceHandler/serviceGoTo", locationListToSend.toString(), 1, true);
+        mqttHandler.MqttPublish("/serviceHandler/serviceFollowMe", "", 1, true);
+        mqttHandler.MqttPublish("/serviceHandler/serviceFaceRecognition", "ON=ON,OFF=OFF", 1, true);
+        //mqttHandler.MqttPublish("/statusHandler/battery", "99", 1, true);
 
 
         /*handler.postDelayed(new Runnable() {
@@ -167,7 +193,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         if (ClientID.isEmpty() || url.isEmpty() || Port.isEmpty()) {
             stopSelf();
         }
-
+        this.clientid = ClientID;
         mqttHandler = new MqttHandler(this, ClientID, MqttProtocol[ProtocolSelection], url, Port);
 
         // Set up the connection options
@@ -178,7 +204,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         //Todo: talk with professor about setCleanSession ture or false
         connectOptions.setCleanSession(true);
         connectOptions.setAutomaticReconnect(true);
-        connectOptions.setMaxInflight(50);
+        connectOptions.setMaxInflight(150);
 
         if(Authentication){
             connectOptions.setUserName(LoginID);
@@ -244,6 +270,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     @Override
     public void onDestroy() {
         // Stop the service.
+        robot.removeOnGoToLocationStatusChangedListener(this);
+        robot.removeOnFaceRecognizedListener(this);
         mqttHandler.MqttDisconnect();
         super.onDestroy();
         ManageServiceEditor.putInt("ServiceConnected", 0);
@@ -252,21 +280,23 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         Log.e("RoboConnect service","Service Destroyed");
     }
 
-    IMqttMessageListener LaunchApp = new IMqttMessageListener(){
+
+    IMqttMessageListener messageListener = new IMqttMessageListener(){
         @Override
         public void messageArrived(String topic, MqttMessage message) throws Exception {
             try {
+                    Log.d(topic, message.toString());
+                String functionName = topic.toString().split("/")[3];
+                if(executorQueue.isEmpty()){
+                    executorQueue.add(new FuncParamMap(functionName, message.toString()));
+                    new Thread(() -> {
+                        executeQueueFunctions();
+                    }).start();
 
-                Log.d(topic,message.toString());
-                String packagename = appNamesPackagePair.get(message.toString());
-                if(packagename !=null) {
-                    executeSemaphore.acquire();
-                    Intent launchApp = getPackageManager().getLaunchIntentForPackage(packagename);
-                    startActivity(launchApp);
-                    giveSemaphore();
-                } else {
-                    Log.e("Launch App", "The received message doesn't contain a valid app name");
+                }else{
+                    executorQueue.add(new FuncParamMap(functionName, message.toString()));
                 }
+
 
             } catch (Exception e) {
                 e.printStackTrace();
@@ -274,131 +304,285 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         }
     };
 
-    IMqttMessageListener gotolocation = new IMqttMessageListener(){
-        @Override
-        public void messageArrived(String topic, MqttMessage message) throws Exception {
-            try{
-                Log.d(topic,message.toString());
-                if(robot.getLocations().contains(message.toString())){
-                    executeSemaphore.acquire();
-                    Log.d("GoTo Service", "semaphore acquired");
-                    robot.addOnGoToLocationStatusChangedListener(RoboConnectService.this);
-                    robot.goTo(message.toString(), false, null, null);
-                }else{
-                    Log.e("GoTo Service", "unable to find location : " + message.toString() + " in current location list");
-                }
-            }catch (Exception e){
+
+    private void executeQueueFunctions(){
+        if (!executorQueue.isEmpty()) {
+            // Remove the element from the front of the queue and print it
+            FuncParamMap funcParamset = executorQueue.poll();
+            String function = funcParamset.function;
+            String parameter = funcParamset.parameter;
+
+            try {
+                acquireSemaphore();
+                // Get the method by name
+                Method method = this.getClass().getDeclaredMethod(function, String.class);
+
+                // Invoke the method with parameters
+                method.invoke(this, parameter);
+            } catch (Exception e) {
                 e.printStackTrace();
+                releaseSemaphore();
             }
+            // Recursively print the rest of the queue
+            executeQueueFunctions();
         }
-    };
+    }
+
+    private void App(String appName){
+        try {
+            Log.d("Launcing App",appName);
+            String packagename = appNamesPackagePair.get(appName);
+            if(packagename !=null) {
+                Intent launchApp = getPackageManager().getLaunchIntentForPackage(packagename);
+                startActivity(launchApp);
+                releaseSemaphore();
+            } else {
+                Log.e("Launch App", "The received message doesn't contain a valid app name");
+            }
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+    }
+    private void serviceGoTo(String location){
+        try{
+            Log.d("Go-To Location",location);
+            if(robot.getLocations().contains(location.trim())){
+                robot.goTo(location.trim(), false, null, null);
+            }else{
+                Log.e("GoTo Service", "unable to find location : " + location + " in current location list");
+            }
+        }catch (Exception e){
+            e.printStackTrace();
+        }
+    }
+
     @Override
     public void onGoToLocationStatusChanged(@NonNull String location, @NonNull String status, int descriptionId, @NonNull String description) {
         if(status.equals(OnGoToLocationStatusChangedListener.COMPLETE)){
-            robot.removeOnGoToLocationStatusChangedListener(this);
-            giveSemaphore();
+            releaseSemaphore();
             Log.d("GoTo Service", "semaphore released");
         }
     }
 
-    IMqttMessageListener FollowMe = new IMqttMessageListener(){
-        @Override
-        public void messageArrived(String topic, MqttMessage message) throws Exception {
-            Log.d(topic, message.toString());
-            if(message.toString().equals("ON")){
-                executeSemaphore.acquire();
-                Log.d("FollowMe", "semaphore acquired");
+
+
+
+    private void serviceFollowMe(String state){
+        try {
+            Log.d("Follow user", state);
+            if (state.equalsIgnoreCase("START")) {
                 robot.beWithMe();
-                giveSemaphore();
+                releaseSemaphore();
+                Log.d("FollowMe", "semaphore released");
+            } else if (state.equalsIgnoreCase("ABORT")) {
+                robot.stopMovement();
+                releaseSemaphore();
                 Log.d("FollowMe", "semaphore released");
             }
+        } catch (Exception e){
+            e.printStackTrace();
         }
-    };
+    }
 
-    IMqttMessageListener FaceRecognition = new IMqttMessageListener(){
-        @Override
-        public void messageArrived(String topic, MqttMessage message) throws Exception {
-            Log.d(topic, message.toString());
-            if(message.toString().equals("ON")){
-                executeSemaphore.acquire();
-                Log.d("FaceRecognition", "semaphore acquired");
-                robot.addOnFaceRecognizedListener(RoboConnectService.this);
-                robot.startFaceRecognition();
+
+
+    private void serviceFaceRecognition(String state){
+        try{
+            Log.d("Face Recognition", state);
+            if(state.equalsIgnoreCase("START")){
+                if (robot.checkSelfPermission(Permission.FACE_RECOGNITION) == Permission.GRANTED) {
+                    robot.startFaceRecognition();
+                }
+                else{
+                    releaseSemaphore();
+                    Toast.makeText(RoboConnectService.this, "Please grant permission to use face recognition", Toast.LENGTH_LONG);
+                }
 
             }
+            else if(state.equalsIgnoreCase("ABORT")){
+                robot.stopFaceRecognition();
+                releaseSemaphore();
+            }
+        } catch (Exception e){
+            e.printStackTrace();
         }
-    };
+    }
+
     @Override
     public void onFaceRecognized(@NonNull List<ContactModel> list) {
-        robot.removeOnFaceRecognizedListener(this);
-        giveSemaphore();
+        releaseSemaphore();
         Log.d("FaceRecognition", "semaphore released");
     }
 
-    IMqttMessageListener AskUser = new IMqttMessageListener(){
-        @Override
-        public void messageArrived(String topic, MqttMessage message) throws Exception {
-            Log.d(topic, message.toString());
-            try{
-                Runnable runnable;
-                String[] parts = message.toString().split("\\[|\\]|,");
-                String question = parts[0]; // The first part is the question
-                String[] options = Arrays.copyOfRange(parts, 1, parts.length); // The remaining parts are the options
-
-                // Create a custom dialog with a custom view
-                Dialog dialog = new Dialog(getApplicationContext());
-                dialog.setContentView(R.layout.popup); // Your custom layout file
-                Objects.requireNonNull(dialog.getWindow()).setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT); // This flag is required to show the dialog from a service
-                //dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); // This makes the dialog background transparent
-
-                // Get the views from the custom layout
-                TextView textView = dialog.findViewById(R.id.textView_test);
-                LinearLayout buttonLayout = dialog.findViewById(R.id.buttonLayout_test);
-
-                // Set the text for the question
-                textView.setText(question);
 
 
-                Button closebtn = dialog.findViewById(R.id.close_button);
-                closebtn.setOnClickListener(v -> dialog.dismiss());
 
-                // handler to remove popup after set amount of time
-                handler = new Handler();
-                runnable = () -> {
-                    // Hide the popup after the timeout
-                    dialog.dismiss();
-                };
+    private void serviceAskUser(String message){
+        //12::what would you like?[button::Tea, coffee]
+        Log.d("Ask User", message);
+        try{
+            String[] parts = message.split("::|\\[|\\]|::");
 
-                View.OnClickListener btn_listener = view -> {
-                    //send mqtt message
-                    Button button = (Button) view;
-                    // Get the text of the button
-                    String text = button.getText().toString();
-                    Log.d("Button on click", text);
-                    dialog.dismiss();
-                    handler.removeCallbacks(runnable);
-                };
+            // check if valid format
+            if(parts.length == 4){
 
-                // Dynamically create buttons for the options and add them to the layout
-                for (String option : options) {
-                    Button button = new Button(getApplicationContext());
-                    button.setText(option);
-                    button.setOnClickListener(btn_listener);
-                    buttonLayout.addView(button);
+                String qid = parts[0].trim(); // The first part is the question id
+                String question = parts[1].trim(); // The second part is the question
+                String type = parts[2].trim(); // The third part is the question type
+                String[] options = parts[3].split(","); // The remaining parts are the options
+                String Speechoptions = " ";
+                if (options.length > 1) {
+                    String lastItem = options[options.length - 1];
+                    String[] allButLast = Arrays.copyOf(options, options.length - 1);
+                    Speechoptions = String.join(" ", allButLast) + " or " + lastItem;
+                } else if (options.length == 1) {
+                    Speechoptions = options[0];
                 }
+                String finalSpeechoptions = Speechoptions;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
 
-                // Show the dialog
-                dialog.show();
+                        Runnable popupTimeoutRunnable;
+                        // Create a custom dialog with a custom view
+                        Dialog dialog = new Dialog(getApplicationContext());
+                        dialog.setContentView(R.layout.popup); // Your custom layout file
+                        Objects.requireNonNull(dialog.getWindow()).setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT); // This flag is required to show the dialog from a service
+                        //dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); // This makes the dialog background transparent
+                        // Set the dialog to full screen
+                        Window window = dialog.getWindow();
+                        if (window != null) {
+                            WindowManager.LayoutParams layoutParams = new WindowManager.LayoutParams();
+                            layoutParams.copyFrom(window.getAttributes());
+                            layoutParams.width = WindowManager.LayoutParams.MATCH_PARENT;
+                            layoutParams.height = WindowManager.LayoutParams.MATCH_PARENT;
+                            window.setAttributes(layoutParams);
+                        }
 
-                // Start the timer
-                handler.postDelayed(runnable, 30000);
-            } catch (Exception e){
-                Log.e("Error", "Error while displaying dialogue : ", e);
+                        // Get the views from the custom layout
+                        TextView textView = dialog.findViewById(R.id.askUser_textView);
+                        LinearLayout inputLayout = dialog.findViewById(R.id.askUser_inputLayout);
+                        Button closebtn = dialog.findViewById(R.id.askUser_close_button);
+
+                        // Set the text for the question
+                        textView.setText(question);
+
+                        //close popup when close button is clicked
+                        closebtn.setOnClickListener(v -> {
+                            dialog.dismiss();
+                            releaseSemaphore();
+                        });
+
+                        // handler to remove popup after set amount of time
+                        handler = new Handler();
+                        popupTimeoutRunnable = () -> {
+                            // Hide the popup after the timeout
+                            dialog.dismiss();
+                            releaseSemaphore();
+                        };
+
+                        //check for a valid input type and display data
+                        if(type.equalsIgnoreCase("button") || type.equalsIgnoreCase("buttons") ){ // buttons for options
+                            View.OnClickListener btn_listener = view -> {
+                                //send mqtt message
+                                Button button = (Button) view;
+                                // Get the text of the button
+                                String option = button.getText().toString();
+                                mqttHandler.MqttPublish("/statusHandler/askUserResult", qid + "::" + option, 1, true);
+                                Log.d("Button on click", qid + "::" + option);
+                                dialog.dismiss();
+                                releaseSemaphore();
+                                handler.removeCallbacks(popupTimeoutRunnable);
+                            };
+
+                            // Dynamically create buttons for the options and add them to the layout
+                            for (String option : options) {
+                                Button button = new Button(getApplicationContext());
+                                button.setText(option.trim());
+                                button.setOnClickListener(btn_listener);
+                                button.setHeight(100);
+                                button.setTextSize(35);
+                                // Create LayoutParams for the Button
+                                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams.WRAP_CONTENT,  // Width
+                                        LinearLayout.LayoutParams.WRAP_CONTENT);  // Height
+
+                                // Set the Button's left and right margins
+                                if (params instanceof ViewGroup.MarginLayoutParams) {
+                                    ((ViewGroup.MarginLayoutParams) params).leftMargin = 25;  // Left margin
+                                    ((ViewGroup.MarginLayoutParams) params).rightMargin = 25;  // Right margin
+                                }
+                                button.setLayoutParams(params);
+                                //AutofitHelper.create(button);
+                                inputLayout.addView(button);
+                            }
+                        }
+                        else if(type.equalsIgnoreCase("likecart")){
+                            // Check if the second item is a valid range
+                            if (options.length == 2 ) {
+                                int min = Integer.parseInt(options[0]);
+                                int max = Integer.parseInt(options[1]);
+                            }
+                        }
+                        else if(type.equalsIgnoreCase("list")){ // single option from long list
+
+                        }
+                        else if(type.equalsIgnoreCase("checkbox")){ // multiple options
+                            // add a submit button
+                        }
+
+                        // Show the dialog
+                        dialog.show();
+                        robot.speak(TtsRequest.create(question + finalSpeechoptions, false));
+                        // Start the timer
+                        handler.postDelayed(popupTimeoutRunnable, 30000);
+
+                    }
+                });
             }
+            else{
+                Toast.makeText(getApplicationContext(), "RoboConnect: wrong askUser format", Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception e){
+            Log.e("Error", "Error while displaying dialogue : ", e);
         }
-    };
+    }
 
-    private void giveSemaphore(){
+    private void serviceTellUser(String message){
+        robot.speak(TtsRequest.create(message, true));
+    }
+
+    private void serviceBlocking(String state){
+        Log.d("Start Blocking", state);
+        try {
+            if (state.equalsIgnoreCase("ON")) {
+                blocking = true;
+            } else if (state.equalsIgnoreCase("OFF")) {
+                blocking = false;
+            }
+            releaseSemaphore();
+        } catch (Exception e){
+            e.printStackTrace();
+        }
+    }
+
+    @Override
+    public void onCurrentPositionChanged(@NonNull Position position) {
+        mqttHandler.MqttPublish("/statusHandler/PositionStatus", position.toString(), 1, true);
+    }
+
+
+
+
+    private void acquireSemaphore() throws InterruptedException {
+        executeSemaphore.acquire();
+        if(blocking == false){
+            executeSemaphore.release();
+        }
+    }
+    private void releaseSemaphore(){
         if(executeSemaphore.availablePermits()<1){
             executeSemaphore.release();
         }
@@ -408,8 +592,19 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     public void onRobotReady(boolean b) {
 
     }
+
+
 }
 
+class FuncParamMap {
+    final String function;
+    final String parameter;
+
+    public FuncParamMap(String function, String parameter) {
+        this.function = function;
+        this.parameter = parameter;
+    }
+}
 
 
 /*

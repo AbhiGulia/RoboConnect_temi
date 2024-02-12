@@ -34,7 +34,7 @@ public class MqttHandler {
     private MqttAsyncClient mqttClient;
     private IMqttToken connectToken;
     private  final LinkedHashMap<String, String> nodeInfo = new LinkedHashMap<>(), propertyInfo = new LinkedHashMap<>();
-    private String mqttBaseTopic = "RoboConnect/TemiRobot";
+    private String mqttBaseTopic = "RoboConnect/";
     private String nodes = "";
 
     @Retention(SOURCE)
@@ -44,6 +44,7 @@ public class MqttHandler {
         this.context = context;
         this.brokerUri = MqttProtocol + "://" + brokerUrl + ":" + port;
         this.clientId = clientId;
+        this.mqttBaseTopic = this.mqttBaseTopic + clientId;
     }
 
     public boolean MqttConnect(MqttConnectOptions connectOptions, MqttCallbackExtended mqttCallback_Extended, IMqttActionListener mqttActionListener){
@@ -105,13 +106,13 @@ public class MqttHandler {
             return false;
         }
     }
-    public boolean addProperty(String node, String property, String name, String datatype, String format, String settable){
+    public boolean addProperty(String node, String property, String name, String datatype, String format) {
         if(nodes.contains(node) && !Objects.requireNonNull(nodeInfo.get("/" + node + "/$properties")).contains(property)){
             if(Objects.requireNonNull(nodeInfo.get("/" + node + "/$properties")).isEmpty())
                 nodeInfo.put("/" + node + "/$properties", nodeInfo.get("/" + node + "/$properties") + property);
             else nodeInfo.put("/" + node + "/$properties", nodeInfo.get("/" + node + "/$properties") + "," + property);
             propertyInfo.put("/" + node + "/" + property + "/$name", name);
-            propertyInfo.put("/" + node + "/" + property + "/$settable", settable);
+            propertyInfo.put("/" + node + "/" + property + "/$settable", "false");
             propertyInfo.put("/" + node + "/" + property + "/$format", format);
             propertyInfo.put("/" + node + "/" + property + "/$datatype", datatype);
 
@@ -123,8 +124,26 @@ public class MqttHandler {
         }
     }
 
-    public boolean InitDevice(String BaseTopic, String version, String deviceName, String extentions){
-        this.mqttBaseTopic = BaseTopic;
+    public boolean addProperty(String node, String property, String name, String datatype, String format, int qos, IMqttMessageListener listener) {
+        if(nodes.contains(node) && !Objects.requireNonNull(nodeInfo.get("/" + node + "/$properties")).contains(property)){
+            if(Objects.requireNonNull(nodeInfo.get("/" + node + "/$properties")).isEmpty())
+                nodeInfo.put("/" + node + "/$properties", nodeInfo.get("/" + node + "/$properties") + property);
+            else nodeInfo.put("/" + node + "/$properties", nodeInfo.get("/" + node + "/$properties") + "," + property);
+            propertyInfo.put("/" + node + "/" + property + "/$name", name);
+            propertyInfo.put("/" + node + "/" + property + "/$settable", "true");
+            propertyInfo.put("/" + node + "/" + property + "/$format", format);
+            propertyInfo.put("/" + node + "/" + property + "/$datatype", datatype);
+
+            MqttSubscribe("/" + node + "/" + property, qos, listener, true);
+            return true;
+        }
+        else{
+            Log.e("Add New Property", "error in adding property");
+            return false;
+        }
+    }
+
+    public boolean InitDevice(String deviceName, String version, String extentions){
         if (mqttClient != null && mqttClient.isConnected()) {
             try {
                 mqttClient.publish(mqttBaseTopic + "/$state", MqttHandler.INIT.getBytes(StandardCharsets.UTF_8), 1, true);

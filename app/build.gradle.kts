@@ -33,7 +33,7 @@ android {
 }
 
 dependencies {
-
+    implementation(libs.autofittextview)
     implementation(libs.appcompat)
     implementation(libs.material)
     implementation(libs.org.eclipse.paho.client.mqttv3)
