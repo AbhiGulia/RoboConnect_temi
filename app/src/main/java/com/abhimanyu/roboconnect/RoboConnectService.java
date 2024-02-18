@@ -286,11 +286,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         @Override
         public void messageArrived(String topic, MqttMessage message) throws Exception {
             try {
-                // TODO: remove after final testing *****************************
-                if(!message.toString().contains("RoboConnect::")){
-                    return;
-                }
-                //**************************************************************
+
                     Log.d(topic, message.toString());
                 String functionName = topic.toString().split("/")[3];
                 if(executorQueue.isEmpty()){
