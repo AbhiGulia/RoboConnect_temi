@@ -42,6 +42,7 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 
 import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
@@ -285,6 +286,11 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         @Override
         public void messageArrived(String topic, MqttMessage message) throws Exception {
             try {
+                // TODO: remove after final testing *****************************
+                if(!message.toString().contains("RoboConnect::")){
+                    return;
+                }
+                //**************************************************************
                     Log.d(topic, message.toString());
                 String functionName = topic.toString().split("/")[3];
                 if(executorQueue.isEmpty()){
@@ -552,6 +558,15 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
     private void serviceTellUser(String message){
         robot.speak(TtsRequest.create(message, true));
+        //TODO: release sempahore after message delivery
+        // doing it with delay right now.
+        try{
+            TimeUnit.SECONDS.wait(7);
+            releaseSemaphore();
+        } catch (InterruptedException e){
+            e.printStackTrace();
+        }
+
     }
 
     private void serviceBlocking(String state){
