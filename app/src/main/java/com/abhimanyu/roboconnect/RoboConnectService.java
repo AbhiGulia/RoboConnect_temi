@@ -22,6 +22,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 
 import com.robotemi.sdk.Robot;
+import com.robotemi.sdk.Robot.AsrListener;
 import com.robotemi.sdk.TtsRequest;
 import com.robotemi.sdk.face.ContactModel;
 import com.robotemi.sdk.face.OnFaceRecognizedListener;
@@ -42,6 +43,7 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 
 import java.lang.reflect.Method;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.Arrays;
 import java.util.LinkedList;
@@ -55,15 +57,19 @@ import java.util.concurrent.Semaphore;
 import me.grantland.widget.AutofitHelper;
 
 
-public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener, OnCurrentPositionChangedListener {
-    private final String[] MqttProtocol = new String[]{"wss", "ssl", "tcp"};
+public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener, OnCurrentPositionChangedListener, AsrListener {
+    private final String[] MqttProtocol = {"tcp", "ssl", "wss"};
     private SharedPreferences.Editor ManageServiceEditor;
     private Handler handler = new Handler();
     private TreeMap<String, String> appNamesPackagePair;
     private String MQTTBaseTopic = "RoboConnect/";
-    private String clientid = "TemiRobot";
+    private String DeviceName = "Temi Robot", ClientID = "Temi_Robot";
     private MqttHandler mqttHandler;
     private String currentApp = "", currentLocation = "";
+    private Dialog dialog;
+    private String qid;
+    private String[] askUserOptions;
+    private Runnable popupTimeoutRunnable;
     private Robot robot;
 
     private final Semaphore executeSemaphore = new Semaphore(1, true);
@@ -77,6 +83,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
         robot.addOnGoToLocationStatusChangedListener(RoboConnectService.this);
         robot.addOnFaceRecognizedListener(RoboConnectService.this);
+        robot.addAsrListener(RoboConnectService.this);
 
         // Get a list of all installed apps
         List<PackageInfo> packageInfos = getPackageManager().getInstalledPackages(0);
@@ -183,7 +190,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         ManageServiceEditor.putInt("ServiceConnected", 0);
         ManageServiceEditor.commit();
 
-        String ClientID = mqttsharedPreferences.getString("ClientID", "");
+        String DeviceName = mqttsharedPreferences.getString("DeviceName", "");
         int ProtocolSelection = mqttsharedPreferences.getInt("ProtocolSelection", 0);
         String url = mqttsharedPreferences.getString("url", "");
         String Port = mqttsharedPreferences.getString("Port", "");
@@ -191,10 +198,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         String LoginID = mqttsharedPreferences.getString("LoginID", "");
         String Password = mqttsharedPreferences.getString("Password", "");
 
+        ClientID = DeviceName.trim().replaceAll(" ", "_");
+
         if (ClientID.isEmpty() || url.isEmpty() || Port.isEmpty()) {
             stopSelf();
         }
-        this.clientid = ClientID;
+
         mqttHandler = new MqttHandler(this, ClientID, MqttProtocol[ProtocolSelection], url, Port);
 
         // Set up the connection options
@@ -271,8 +280,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     @Override
     public void onDestroy() {
         // Stop the service.
-        robot.removeOnGoToLocationStatusChangedListener(this);
-        robot.removeOnFaceRecognizedListener(this);
+        robot.removeOnGoToLocationStatusChangedListener(RoboConnectService.this);
+        robot.removeOnFaceRecognizedListener(RoboConnectService.this);
+        robot.removeAsrListener(RoboConnectService.this);
         mqttHandler.MqttDisconnect();
         super.onDestroy();
         ManageServiceEditor.putInt("ServiceConnected", 0);
@@ -285,9 +295,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     IMqttMessageListener messageListener = new IMqttMessageListener(){
         @Override
         public void messageArrived(String topic, MqttMessage message) throws Exception {
-            try {
-
-                    Log.d(topic, message.toString());
+            try{
+                Log.d(topic, message.toString());
                 String functionName = topic.toString().split("/")[3];
                 if(executorQueue.isEmpty()){
                     executorQueue.add(new FuncParamMap(functionName, message.toString()));
@@ -424,32 +433,25 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private void serviceAskUser(String message){
         //12::what would you like?[button::Tea, coffee]
         Log.d("Ask User", message);
+        mqttHandler.MqttPublish("/statusHandler/askUserResult", "-1::waiting for response", 1, true);
         try{
             String[] parts = message.split("::|\\[|\\]|::");
 
             // check if valid format
             if(parts.length == 4){
 
-                String qid = parts[0].trim(); // The first part is the question id
+                qid = parts[0].trim(); // The first part is the question id
                 String question = parts[1].trim(); // The second part is the question
                 String type = parts[2].trim(); // The third part is the question type
-                String[] options = parts[3].split(","); // The remaining parts are the options
-                String Speechoptions = " ";
-                if (options.length > 1) {
-                    String lastItem = options[options.length - 1];
-                    String[] allButLast = Arrays.copyOf(options, options.length - 1);
-                    Speechoptions = String.join(" ", allButLast) + " or " + lastItem;
-                } else if (options.length == 1) {
-                    Speechoptions = options[0];
-                }
-                String finalSpeechoptions = Speechoptions;
+                askUserOptions = parts[3].split(","); // The remaining parts are the options
+                final String[] Speechoptions = {" "};
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
 
-                        Runnable popupTimeoutRunnable;
+
                         // Create a custom dialog with a custom view
-                        Dialog dialog = new Dialog(getApplicationContext());
+                        dialog = new Dialog(getApplicationContext());
                         dialog.setContentView(R.layout.popup); // Your custom layout file
                         Objects.requireNonNull(dialog.getWindow()).setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT); // This flag is required to show the dialog from a service
                         //dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); // This makes the dialog background transparent
@@ -487,6 +489,13 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
                         //check for a valid input type and display data
                         if(type.equalsIgnoreCase("button") || type.equalsIgnoreCase("buttons") ){ // buttons for options
+                            if (askUserOptions.length > 1) {
+                                String lastItem = askUserOptions[askUserOptions.length - 1];
+                                String[] allButLast = Arrays.copyOf(askUserOptions, askUserOptions.length - 1);
+                                Speechoptions[0] = String.join(" ", allButLast) + " or " + lastItem;
+                            } else if (askUserOptions.length == 1) {
+                                Speechoptions[0] = askUserOptions[0];
+                            }
                             View.OnClickListener btn_listener = view -> {
                                 //send mqtt message
                                 Button button = (Button) view;
@@ -494,13 +503,14 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                                 String option = button.getText().toString();
                                 mqttHandler.MqttPublish("/statusHandler/askUserResult", qid + "::" + option, 1, true);
                                 Log.d("Button on click", qid + "::" + option);
+                                robot.finishConversation();
                                 dialog.dismiss();
                                 releaseSemaphore();
                                 handler.removeCallbacks(popupTimeoutRunnable);
                             };
 
                             // Dynamically create buttons for the options and add them to the layout
-                            for (String option : options) {
+                            for (String option : askUserOptions) {
                                 Button button = new Button(getApplicationContext());
                                 button.setText(option.trim());
                                 button.setOnClickListener(btn_listener);
@@ -523,9 +533,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                         }
                         else if(type.equalsIgnoreCase("likecart")){
                             // Check if the second item is a valid range
-                            if (options.length == 2 ) {
-                                int min = Integer.parseInt(options[0]);
-                                int max = Integer.parseInt(options[1]);
+                            if (askUserOptions.length == 2 ) {
+                                int min = Integer.parseInt(askUserOptions[0]);
+                                int max = Integer.parseInt(askUserOptions[1]);
                             }
                         }
                         else if(type.equalsIgnoreCase("list")){ // single option from long list
@@ -537,7 +547,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
                         // Show the dialog
                         dialog.show();
-                        robot.speak(TtsRequest.create(question + finalSpeechoptions, false));
+                        robot.askQuestion(question +  Speechoptions[0]);
                         // Start the timer
                         handler.postDelayed(popupTimeoutRunnable, 30000);
 
@@ -552,11 +562,44 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         }
     }
 
-    private void serviceTellUser(String message){
-        robot.speak(TtsRequest.create(message, true));
-        //TODO: release sempahore after message delivery
-        // doing it with delay right now.
+
+    @Override
+    public void onAsrResult(@NonNull String s) {
         try{
+            boolean found = false;
+            Log.d("ask user reasult", s);
+            for(String option : askUserOptions){
+                if(s.toLowerCase(Locale.getDefault()).contains(option.toLowerCase().trim())) {
+                    robot.finishConversation();
+                    mqttHandler.MqttPublish("/statusHandler/askUserResult", qid + "::" + option.trim(), 1, true);
+                    Log.d("asr result", qid + "::" + option);
+                    dialog.dismiss();
+                    releaseSemaphore();
+                    handler.removeCallbacks(popupTimeoutRunnable);
+                    found = true;
+                    break;
+                }
+            }
+            if(!found){
+                robot.askQuestion("I didn't understood. can you please repeat your answer?");
+               // todo: add OnConversationStatusChangedListener() to release the semaphore if the user didn't answer the question or stops asr
+                // worth adding the releaseSemaphore() to cross button on the in the ask question dialog.
+                // then we don't have add the OnConversationStatusChangedListener() as the sempahore will be auto released after 30 secs.
+            }
+
+        }catch (Exception e){
+            e.printStackTrace();
+        }
+    }
+
+
+
+    private void serviceTellUser(String message){
+        try{
+
+            robot.speak(TtsRequest.create(message, true));
+            //TODO: release sempahore after message delivery
+            // doing it with delay right now.
             TimeUnit.SECONDS.wait(7);
             releaseSemaphore();
         } catch (InterruptedException e){

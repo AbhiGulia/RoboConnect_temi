@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="spinner_items">
-        <item>WSS - Web Socket Secure</item>
-        <item>SSL(TLS) - Secure Socket Layer</item>
         <item>TCP - Transmission Control Protocol</item>
+        <item>SSL(TLS) - Secure Socket Layer</item>
+        <item>WSS - Web Socket Secure</item>
     </string-array>
 </resources>

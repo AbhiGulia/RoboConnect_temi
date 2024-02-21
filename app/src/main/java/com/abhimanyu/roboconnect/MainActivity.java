@@ -35,8 +35,8 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
     final boolean[] Authentication = new boolean[1];
     final int[] ProtocolSelection = new int[1];
     private SharedPreferences MqttsharedPreferences, ManageServiceSharedPreferences;
-    private EditText ClientIDEditText, urlEditText, PortEditText, LoginEditText, PasswordEditText;
-    private SwitchCompat TrustCertificatesSwitch;
+    private EditText DeviceNameEditText, urlEditText, PortEditText, LoginEditText, PasswordEditText;
+    private SwitchCompat TrustCertificatesSwitch, authenticationSwitch;
     private Button StartServiceButton;
     private TextInputLayout LoginTextInputLayout, PasswordTextInputlayout;
     private Handler handler = new Handler();
@@ -58,12 +58,12 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
         MqttsharedPreferences = getSharedPreferences("MqttCredentials", MODE_PRIVATE);
         ManageServiceSharedPreferences = getSharedPreferences("Service_preferences", MODE_PRIVATE);
 
-        ClientIDEditText = findViewById(R.id.ClientIDEditText);
+        DeviceNameEditText = findViewById(R.id.DeviceNameEditText);
         AutoCompleteTextView ProtocolSelector = findViewById(R.id.ProtocolSelector);
         TrustCertificatesSwitch = findViewById(R.id.TrustCertificatesSwitch);
         urlEditText = findViewById(R.id.urlEditText);
         PortEditText = findViewById(R.id.PortEditText);
-        SwitchCompat authenticationSwitch = findViewById(R.id.AuthenticationSwitch);
+        authenticationSwitch = findViewById(R.id.AuthenticationSwitch);
         LoginTextInputLayout = findViewById(R.id.LoginTextInputLayout);
         LoginEditText = findViewById(R.id.LoginEditText);
         PasswordTextInputlayout = findViewById(R.id.PasswordTextInputlayout);
@@ -71,7 +71,7 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
         StartServiceButton = findViewById(R.id.StartServiceButton);
 
         //retrieving values from shared preferences
-        ClientIDEditText.setText(MqttsharedPreferences.getString("ClientID", ""));
+        DeviceNameEditText.setText(MqttsharedPreferences.getString("DeviceName", ""));
         ProtocolSelection[0] = MqttsharedPreferences.getInt("ProtocolSelection", 0);
         String[] ProtocolList = getResources().getStringArray(R.array.spinner_items);
         ProtocolSelector.setText(ProtocolList[ProtocolSelection[0]]);
@@ -97,7 +97,7 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
 
 
         // adding listener to the text fields
-        ClientIDEditText.addTextChangedListener(textWatcher);
+        DeviceNameEditText.addTextChangedListener(textWatcher);
         urlEditText.addTextChangedListener(textWatcher);
         PortEditText.addTextChangedListener(textWatcher);
         LoginEditText.addTextChangedListener(textWatcher);
@@ -207,13 +207,13 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
     // Starting the service if user clicks the StartServiceButton
     private void startService() {
 
-        String ClientID = ClientIDEditText.getText().toString();
+        String DeviceName = DeviceNameEditText.getText().toString();
         String url = urlEditText.getText().toString();
         String Port = PortEditText.getText().toString();
         String LoginID = LoginEditText.getText().toString();
         String Password = PasswordEditText.getText().toString();
 
-        if (ClientID.isEmpty() || url.isEmpty() || Port.isEmpty()) {
+        if (DeviceName.isEmpty() || url.isEmpty() || Port.isEmpty()) {
             Toast.makeText(MainActivity.this, "Please fill in all fields", Toast.LENGTH_SHORT).show();
             return;
         } else if (ProtocolSelection[0] == 1 && !TrustCertificatesSwitch.isChecked()) {
@@ -227,12 +227,12 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
 
 
         SharedPreferences.Editor MqttEditor = MqttsharedPreferences.edit();
-        MqttEditor.putString("ClientID", ClientID);
+        MqttEditor.putString("DeviceName", DeviceName);
         MqttEditor.putInt("ProtocolSelection", ProtocolSelection[0]);
         MqttEditor.putBoolean("TrustCertificates", TrustCertificatesSwitch.isChecked());
         MqttEditor.putString("url", url);
         MqttEditor.putString("Port", Port);
-        MqttEditor.putBoolean("Authentication", Authentication[0]);
+        MqttEditor.putBoolean("Authentication", authenticationSwitch.isChecked());
         MqttEditor.putString("LoginID", LoginID);
         MqttEditor.putString("Password", Password);
         MqttEditor.commit();

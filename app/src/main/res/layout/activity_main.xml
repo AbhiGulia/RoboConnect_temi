@@ -16,13 +16,13 @@
         android:layout_marginStart="100dp"
         android:layout_marginTop="100dp"
         android:layout_marginEnd="100dp"
-        android:hint="Client ID"
+        android:hint="Device Name"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
 
         <com.google.android.material.textfield.TextInputEditText
-            android:id="@+id/ClientIDEditText"
+            android:id="@+id/DeviceNameEditText"
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:maxLines="1"
