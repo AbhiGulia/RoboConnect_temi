@@ -16,7 +16,7 @@
         android:layout_marginStart="100dp"
         android:layout_marginTop="100dp"
         android:layout_marginEnd="100dp"
-        android:hint="Device Name"
+        android:hint="@string/device_name"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent">
@@ -35,7 +35,7 @@
         android:layout_width="500dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
-        android:hint="Protocol"
+        android:hint="@string/protocol"
         android:orientation="vertical"
         app:layout_constraintEnd_toEndOf="@+id/textInputLayout1"
         app:layout_constraintStart_toStartOf="@+id/textInputLayout1"
@@ -46,13 +46,14 @@
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:inputType="none"
-            android:text="WSS - Web Socket Secure"/>
+            android:text="@string/tcp"
+            tools:labelFor="@id/ProtocolSelector" />
 
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/TrustCertificatesSwitch"
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:text="This broker uses self-assigned SSL/TLS certificate(s). I trust these certificate(s) at my own risk"
+            android:text="@string/certificate_warning"
             android:visibility="gone" />
     </com.google.android.material.textfield.TextInputLayout>
 
@@ -62,7 +63,7 @@
         android:layout_width="500dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
-        android:hint="URL"
+        android:hint="@string/url"
         app:layout_constraintEnd_toEndOf="@+id/textInputLayout2"
         app:layout_constraintStart_toStartOf="@+id/textInputLayout2"
         app:layout_constraintTop_toBottomOf="@+id/textInputLayout2">
@@ -81,7 +82,7 @@
         android:layout_width="500dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
-        android:hint="PORT"
+        android:hint="@string/port"
         app:layout_constraintEnd_toEndOf="@+id/textInputLayout3"
         app:layout_constraintStart_toStartOf="@+id/textInputLayout3"
         app:layout_constraintTop_toBottomOf="@+id/textInputLayout3">
@@ -110,7 +111,7 @@
             android:id="@+id/AuthenticationSwitch"
             android:layout_width="500dp"
             android:layout_height="52dp"
-            android:text="Authentication" />
+            android:text="@string/authentication" />
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/LoginTextInputLayout"
@@ -118,7 +119,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:hint="Login ID"
+            android:hint="@string/login_id"
             android:visibility="gone">
 
             <com.google.android.material.textfield.TextInputEditText
@@ -135,7 +136,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:hint="Password"
+            android:hint="@string/password"
             android:visibility="gone">
 
             <com.google.android.material.textfield.TextInputEditText
@@ -154,7 +155,7 @@
         android:layout_height="52dp"
         android:insetTop="0dp"
         android:insetBottom="0dp"
-        android:text="Start Service"
+        android:text="@string/start_service"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="@+id/TextInputLayout5"
         app:layout_constraintStart_toStartOf="@+id/TextInputLayout5"

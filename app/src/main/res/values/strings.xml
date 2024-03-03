@@ -1,4 +1,15 @@
 <resources>
     <string name="app_name">RoboConnect</string>
     <string name="close">close</string>
+    <string name="submit">Submit</string>
+    <string name="device_name">Device Name</string>
+    <string name="protocol">Protocol</string>
+    <string name="tcp">TCP - Transmission Control Protocol</string>
+    <string name="certificate_warning">This broker uses self-assigned SSL/TLS certificate(s). I trust these certificate(s) at my own risk</string>
+    <string name="url">URL</string>
+    <string name="port">PORT</string>
+    <string name="authentication">Authentication</string>
+    <string name="login_id">Login ID</string>
+    <string name="password">Password</string>
+    <string name="start_service">Start Service</string>
 </resources>

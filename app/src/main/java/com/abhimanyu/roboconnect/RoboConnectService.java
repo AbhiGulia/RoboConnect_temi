@@ -75,7 +75,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private final Semaphore executeSemaphore = new Semaphore(1, true);
     private long timeSinceSemaphore = System. currentTimeMillis();
     private boolean blocking = true;
-    private final Queue<FuncParamMap> executorQueue = new LinkedList<>();
+    private static volatile Queue<FuncParamMap> executorQueue = new LinkedList<>();
 
 
     @Override

@@ -47,10 +47,18 @@
         autofit:layout_constraintEnd_toEndOf="parent"
         autofit:layout_constraintStart_toStartOf="parent"
         >
+        <Button
+            android:id="@+id/askUser_submit_button"
+            android:layout_width="160dp"
+            android:layout_height="65dp"
+            android:text="@string/submit"
+            android:layout_marginRight="150dp"
+            android:visibility="gone"
+            android:textSize="30dp" />
 
         <Button
             android:id="@+id/askUser_close_button"
-            android:layout_width="150dp"
+            android:layout_width="160dp"
             android:layout_height="65dp"
             android:text="@string/close"
             android:textSize="30dp" />
