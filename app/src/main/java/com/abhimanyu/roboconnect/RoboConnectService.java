@@ -59,7 +59,7 @@ import java.util.Queue;
 import java.util.TreeMap;
 import java.util.concurrent.Semaphore;
 
-import me.grantland.widget.AutofitHelper;
+//import me.grantland.widget.AutofitHelper;
 
 
 public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener, OnCurrentPositionChangedListener, AsrListener, OnBeWithMeStatusChangedListener, OnBatteryStatusChangedListener {
@@ -67,8 +67,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private SharedPreferences.Editor ManageServiceEditor;
     private Handler handler = new Handler();
     private TreeMap<String, String> appNamesPackagePair;
-    private String MQTTBaseTopic = "RoboConnect/";
-    private String DeviceName = "Temi Robot", ClientID = "Temi_Robot";
+    //private String MQTTBaseTopic = "RoboConnect/";
+    private String ClientID = "Temi_Robot";
     private MqttHandler mqttHandler;
     private String currentApp = "", currentLocation = "", currentFunction = "";
     private Dialog dialog;
@@ -104,7 +104,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             appNamesPackagePair.put(packageInfo.applicationInfo.loadLabel(getPackageManager()).toString(), packageName);
         }
 
-        StringBuffer AppListToSend = new StringBuffer();
+        StringBuilder AppListToSend = new StringBuilder();
         for (Map.Entry<String, String> node : appNamesPackagePair.entrySet()) {
             if(node.getKey().equals(appNamesPackagePair.lastKey()))
                 AppListToSend.append(node.getKey());
@@ -112,7 +112,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 AppListToSend.append(node.getKey()).append(",");
         }
 
-        StringBuffer locationListToSend = new StringBuffer();
+        StringBuilder locationListToSend = new StringBuilder();
         List<String> savedLocations = robot.getLocations();
         for(String location : savedLocations){
             if(location.equals(savedLocations.get(savedLocations.size()-1))){
@@ -155,7 +155,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         //mqttHandler.MqttPublish("/serviceHandler/serviceGoTo", locationListToSend.toString(), 1, true);
         //mqttHandler.MqttPublish("/serviceHandler/serviceFollowMe", "", 1, true);
         //mqttHandler.MqttPublish("/serviceHandler/serviceFaceRecognition", "ON=ON,OFF=OFF", 1, true);
-        mqttHandler.MqttPublish("/statusHandler/batteryStatus", "" + robot.getBatteryData().getBatteryPercentage(), 1, true);
+        mqttHandler.MqttPublish("/statusHandler/batteryStatus", "" + Objects.requireNonNull(robot.getBatteryData()).getBatteryPercentage(), 1, true);
 
 
         /*handler.postDelayed(new Runnable() {
@@ -237,7 +237,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             }
 
             @Override
-            public void messageArrived(String topic, MqttMessage message) throws Exception {
+            public void messageArrived(String topic, MqttMessage message) {
                 Log.e("ExtendedCallback", "also gets called");
                 // messageHandler(topic, message);
             }
@@ -319,26 +319,23 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     // semaphore is released by the same function as it is acquired by
     // ---if semaphore is released by a timeout or any other function, error occurred in execution
     // may be due to user interaction
-    IMqttMessageListener messageListener = new IMqttMessageListener(){
-        @Override
-        public void messageArrived(String topic, MqttMessage message) throws Exception {
-            try{
-                Log.d(topic, message.toString());
-                String functionName = topic.toString().split("/")[3].trim();
-                if(executorQueue.isEmpty()){
-                    executorQueue.add(new FuncParamMap(functionName, message.toString()));
-                    new Thread(() -> {
-                        executeQueueFunctions();
-                    }).start();
+    IMqttMessageListener messageListener = (topic, message) -> {
+        try{
+            Log.d(topic, message.toString());
+            String functionName = topic.toString().trim().split("/")[3].trim();
+            if(executorQueue.isEmpty()){
+                executorQueue.add(new FuncParamMap(functionName, message.toString().trim()));
+                new Thread(() -> {
+                    executeQueueFunctions();
+                }).start();
 
-                }else{
-                    executorQueue.add(new FuncParamMap(functionName, message.toString().trim()));
-                }
-
-
-            } catch (Exception e) {
-                e.printStackTrace();
+            }else{
+                executorQueue.add(new FuncParamMap(functionName, message.toString().trim()));
             }
+
+
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     };
 
@@ -347,6 +344,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         if (!executorQueue.isEmpty()) {
             // Remove the element from the front of the queue and print it
             FuncParamMap funcParamset = executorQueue.poll();
+            assert funcParamset != null;
             String function = funcParamset.function;
             String parameter = funcParamset.parameter;
 
@@ -462,7 +460,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 }
                 else{
                     releaseSemaphore();
-                    Toast.makeText(RoboConnectService.this, "Please grant permission to use face recognition", Toast.LENGTH_LONG);
+                    Toast.makeText(RoboConnectService.this, "Please grant permission to use face recognition", Toast.LENGTH_LONG).show();
                 }
 
             }
@@ -478,8 +476,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
     @Override
     public void onFaceRecognized(@NonNull List<ContactModel> list) {
-        if(currentFunction.trim().equalsIgnoreCase("serviceFaceRecognition"))
-        releaseSemaphore();
+        if(currentFunction.trim().equalsIgnoreCase("serviceFaceRecognition")){
+            releaseSemaphore();
+        }
         Log.d("FaceRecognition", "semaphore released");
     }
 
@@ -704,7 +703,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
     private void acquireSemaphore() throws InterruptedException {
         executeSemaphore.acquire();
-        if(blocking == false){
+        if(!blocking){
             executeSemaphore.release();
         }
     }
