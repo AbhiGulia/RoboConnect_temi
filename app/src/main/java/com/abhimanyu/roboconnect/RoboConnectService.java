@@ -380,6 +380,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             }
 
         } catch (Exception e) {
+            releaseSemaphore();
             e.printStackTrace();
         }
 
@@ -393,7 +394,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 url = "http://" + url;
             Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             startActivity(browserIntent);
+            releaseSemaphore();
         } catch (Exception e) {
+            releaseSemaphore();
             e.printStackTrace();
         }
     }
@@ -408,6 +411,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 Log.e("GoTo Service", "unable to find location : " + location + " in current location list");
             }
         }catch (Exception e){
+            releaseSemaphore();
             e.printStackTrace();
         }
     }
@@ -436,6 +440,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 Log.d("FollowMe", "semaphore released");
             }
         } catch (Exception e){
+            releaseSemaphore();
             e.printStackTrace();
         }
     }
@@ -466,6 +471,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 releaseSemaphore();
             }
         } catch (Exception e){
+            releaseSemaphore();
             e.printStackTrace();
         }
     }
@@ -608,6 +614,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 Toast.makeText(getApplicationContext(), "RoboConnect: wrong askUser format", Toast.LENGTH_LONG).show();
             }
         } catch (Exception e){
+            releaseSemaphore();
             Log.e("Error", "Error while displaying dialogue : ", e);
         }
     }
@@ -638,6 +645,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             }
 
         }catch (Exception e){
+            releaseSemaphore();
             e.printStackTrace();
         }
     }
