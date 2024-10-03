@@ -220,6 +220,10 @@ public class MqttHandler {
         return connectionstatus[0];
     }
 
+    public boolean isConnected(){
+        return mqttClient.isConnected();
+    }
+
 
 
 }
