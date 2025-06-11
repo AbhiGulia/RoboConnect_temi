@@ -127,7 +127,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         mqttHandler.addNode("serviceHandler", "Service Handler", "Handler");
         mqttHandler.addProperty("serviceHandler", "serviceApp", "App", "enum", AppListToSend.toString(), 2, messageListener);
         mqttHandler.addProperty("serviceHandler", "serviceLaunchSite", "Launch Site", "string", "", 2, messageListener);
-        mqttHandler.addProperty("serviceHandler", "serviceGoTo", "Go-To Location", "enum", locationListToSend.toString(), 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceLocation", "Location", "enum", locationListToSend.toString(), 2, messageListener);
         mqttHandler.addProperty("serviceHandler", "serviceFollowMe", "Follow Me", "enum", "start,abort", 2, messageListener);
         mqttHandler.addProperty("serviceHandler", "serviceFaceRecognition", "Recognise Face", "enum", "start,abort", 2, messageListener);
         mqttHandler.addProperty("serviceHandler", "serviceTellUser", "Tell User", "string", "", 2, messageListener);
@@ -400,13 +400,14 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     }
 
 
-    private void serviceGoTo(String location){
+    private void serviceLocation(String location){
         try{
             Log.d("Go-To Location",location);
             if(robot.getLocations().contains(location.trim())){
                 robot.goTo(location.trim(), false, null, null);
             }else{
                 Log.e("GoTo Service", "unable to find location : " + location + " in current location list");
+                releaseSemaphore();
             }
         }catch (Exception e){
             releaseSemaphore();
@@ -416,9 +417,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
     @Override
     public void onGoToLocationStatusChanged(@NonNull String location, @NonNull String status, int descriptionId, @NonNull String description) {
-        if(status.equals(OnGoToLocationStatusChangedListener.COMPLETE) && currentFunction.trim().equalsIgnoreCase("serviceGoTo")){
-            releaseSemaphore();
-            Log.d("GoTo Service", "semaphore released");
+        if (status.equals(OnGoToLocationStatusChangedListener.COMPLETE)) {
+            mqttHandler.MqttPublish("/serviceHandler/serviceLocation", location, 1, true);
+            if (currentFunction.trim().equalsIgnoreCase("serviceLocation")) {
+                releaseSemaphore();
+                Log.d("GoTo Service", "semaphore released");
+            }
         }
     }
 
