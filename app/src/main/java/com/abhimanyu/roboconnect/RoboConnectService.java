@@ -1,7 +1,5 @@
 package com.abhimanyu.roboconnect;
 
-import android.annotation.SuppressLint;
-import android.app.ActivityManager;
 import android.app.Dialog;
 import android.app.Service;
 import android.app.usage.UsageStats;
@@ -10,7 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
-import android.os.Build;
+
 import android.os.Handler;
 import android.os.IBinder;
 import android.content.SharedPreferences;
@@ -23,8 +21,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-
-//import com.google.gson.Gson;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -49,6 +45,7 @@ import org.eclipse.paho.client.mqttv3.IMqttActionListener;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.IMqttMessageListener;
 import org.eclipse.paho.client.mqttv3.IMqttToken;
+import org.eclipse.paho.client.mqttv3.MqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
@@ -75,8 +72,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private Handler handler = new Handler();
     private TreeMap<String, String> appNamesPackagePair;
     //private String MQTTBaseTopic = "RoboConnect/";
-    private String ClientID = "Temi_Robot";
-    private MqttHandler mqttHandler;
+    private MqttAsyncClient mqttClient;
+    private String brokerUri, clientId;
+    private Device mqttHandler;
     private String currentApp = "", currentLocation = "", currentFunction = "";
     private Dialog dialog;
     private String qid;
@@ -282,13 +280,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         String LoginID = mqttsharedPreferences.getString("LoginID", "");
         String Password = mqttsharedPreferences.getString("Password", "");
 
-        ClientID = DeviceName.trim().replaceAll(" ", "_");
+        clientId = DeviceName.trim().replaceAll(" ", "_");
 
-        if (ClientID.isEmpty() || url.isEmpty() || Port.isEmpty()) {
+        if (clientId.isEmpty() || url.isEmpty() || Port.isEmpty()) {
             stopSelf();
         }
-
-        mqttHandler = new MqttHandler(this, ClientID, MqttProtocol[ProtocolSelection], url, Port);
+        brokerUri = MqttProtocol[ProtocolSelection]+ "://" + url + ":" + Port;
 
         // Set up the connection options
         MqttConnectOptions connectOptions = new MqttConnectOptions();
@@ -299,6 +296,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         connectOptions.setCleanSession(true);
         connectOptions.setAutomaticReconnect(true);
         connectOptions.setMaxInflight(150);
+        /* Last will will be used in case of an ungraceful disconnect */
+        //Todo: this may create an error on runtime. create private connectOptions and use this keyword and update setWill to that variable
+        connectOptions.setWill(mqttBaseTopic + "/$state", "lost".getBytes(), 1, false);
 
         if(Authentication){
             connectOptions.setUserName(LoginID);
