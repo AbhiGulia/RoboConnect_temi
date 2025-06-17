@@ -26,6 +26,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 public class MqttHandler {
     private Context context;
     public static final String WSS = "wss", SSL = "ssl", TCP = "tcp";
@@ -143,6 +147,10 @@ public class MqttHandler {
         }
     }
 
+    String tmpmessage1 = "{\n  \"name\": \"Current Temperature\",\n  \"device_class\": \"temperature\",\n  \"state_topic\": \"your_device/sensor/temperature/state\",\n  \"unit_of_measurement\": \"°C\",\n  \"unique_id\": \"temp_device_temperature\",\n  \"device\": {\n    \"identifiers\": [\"temperature_device_123\"],\n    \"name\": \"Temperature Controller\",\n    \"manufacturer\": \"YourBrand\",\n    \"model\": \"v1.0\",\n    \"sw_version\": \"1.0.0\"\n  }\n}";
+    String tmpmessage2 = "{\n  \"name\": \"Humidity\",\n  \"device_class\": \"humidity\",\n  \"state_topic\": \"your_device/sensor/humidity/state\",\n  \"unit_of_measurement\": \"%\",\n  \"unique_id\": \"temp_device_humidity\",\n  \"device\": {\n    \"identifiers\": [\"temperature_device_123\"],\n    \"name\": \"Temperature Controller\",\n    \"manufacturer\": \"YourBrand\",\n    \"model\": \"v1.0\",\n    \"sw_version\": \"1.0.0\"\n  }\n}";
+
+    String tmpmessage3 = "{\n  \"name\": \"Target Temperature\",\n  \"cmd_t\": \"your_device/select/temperature_setting/set\",\n  \"stat_t\": \"your_device/select/temperature_setting/state\",\n  \"ops\": [\"1\", \"2\", \"3\", \"4\", \"5\", \"6\", \"7\", \"8\", \"9\", \"10\"],\n  \"uniq_id\": \"temp_device_setpoint\",\n  \"dev\": {\n    \"ids\": [\"temperature_device_123\"]\n  }\n}";
     public boolean InitDevice(String deviceName, String version, String extentions){
         if (mqttClient != null && mqttClient.isConnected()) {
             try {
@@ -251,3 +259,122 @@ public class MqttHandler {
         https://developer.android.com/reference/android/support/annotation/StringDef
         https://stackoverflow.com/questions/11466799/how-to-display-a-toast-message-in-from-a-class-that-doesnt-extend-activity
  */
+
+
+/*class device{
+    private String Identifier;
+    private String Name;
+    private String manufacturer;
+    private String model;
+    private String model_id;
+    private String Serial_number;
+    private String hw_version;
+    private String sw_version;
+    private String configuration_url;
+
+}
+
+public class device {
+    // Common device metadata
+    public static JSONObject deviceData;
+    public device(String[] identifiers, String name,
+                                          String manufacturer, String model,
+                                          String swVersion, String hwVersion) throws JSONException {
+        deviceData =  new JSONObject()
+                .put("identifiers", new JSONArray(identifiers))
+                .put("name", name)
+                .put("mf", manufacturer)
+                .put("mdl", model)
+                .put("sw", swVersion)
+                .put("hw", hwVersion);
+    }
+    public device(String[] identifiers, String name,
+                  String manufacturer, String model, String model_id,
+                  String swVersion, String hwVersion) throws JSONException {
+        deviceData =  new JSONObject()
+                .put("identifiers", new JSONArray(identifiers))
+                .put("name", name)
+                .put("mf", manufacturer)
+                .put("mdl", model)
+                .put("mdl_id", model_id)
+                .put("sw", swVersion)
+                .put("hw", hwVersion);
+    }
+
+    // Sensor entity
+    public static JSONObject createSensor(String name, String uniqueId, String stateTopic,
+                                          String deviceClass, String unit,
+                                          JSONObject device, Map<String, Object> optional) {
+        JSONObject config = new JSONObject()
+                .put("name", name)
+                .put("unique_id", uniqueId)
+                .put("state_topic", stateTopic)
+                .put("device", device);
+
+        if (deviceClass != null) config.put("device_class", deviceClass);
+        if (unit != null) config.put("unit_of_measurement", unit);
+        addOptionalFields(config, optional);
+        return config;
+    }
+
+    // Select entity
+    public static JSONObject createSelect(String name, String uniqueId, String commandTopic,
+                                          String stateTopic, String[] options,
+                                          JSONObject device, Map<String, Object> optional) {
+        JSONObject config = new JSONObject()
+                .put("name", name)
+                .put("unique_id", uniqueId)
+                .put("command_topic", commandTopic)
+                .put("state_topic", stateTopic)
+                .put("options", new JSONArray(options))
+                .put("device", device);
+
+        addOptionalFields(config, optional);
+        return config;
+    }
+
+    // Number entity
+    public static JSONObject createNumber(String name, String uniqueId, String commandTopic,
+                                          String stateTopic, double min, double max, double step,
+                                          JSONObject device, Map<String, Object> optional) {
+        JSONObject config = new JSONObject()
+                .put("name", name)
+                .put("unique_id", uniqueId)
+                .put("command_topic", commandTopic)
+                .put("state_topic", stateTopic)
+                .put("min", min)
+                .put("max", max)
+                .put("step", step)
+                .put("device", device);
+
+        addOptionalFields(config, optional);
+        return config;
+    }
+
+    // Binary Sensor entity
+    public static JSONObject createBinarySensor(String name, String uniqueId, String stateTopic,
+                                                String deviceClass, String payloadOn, String payloadOff,
+                                                JSONObject device, Map<String, Object> optional) {
+        JSONObject config = new JSONObject()
+                .put("name", name)
+                .put("unique_id", uniqueId)
+                .put("state_topic", stateTopic)
+                .put("device", device);
+
+        if (deviceClass != null) config.put("device_class", deviceClass);
+        if (payloadOn != null) config.put("payload_on", payloadOn);
+        if (payloadOff != null) config.put("payload_off", payloadOff);
+        addOptionalFields(config, optional);
+        return config;
+    }
+
+    // Helper method for optional fields
+    private static void addOptionalFields(JSONObject config, Map<String, Object> optional) {
+        if (optional == null) return;
+
+        for (Map.Entry<String, Object> entry : optional.entrySet()) {
+            config.put(entry.getKey(), entry.getValue());
+        }
+    }
+}
+*/

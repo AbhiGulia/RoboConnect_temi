@@ -1,10 +1,16 @@
 package com.abhimanyu.roboconnect;
 
+import android.annotation.SuppressLint;
+import android.app.ActivityManager;
 import android.app.Dialog;
 import android.app.Service;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.content.SharedPreferences;
@@ -63,6 +69,7 @@ import java.util.concurrent.Semaphore;
 
 
 public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener, OnCurrentPositionChangedListener, AsrListener, OnBeWithMeStatusChangedListener, OnBatteryStatusChangedListener {
+    private static final String TAG = "RoboConnectService";
     private final String[] MqttProtocol = {"tcp", "ssl", "wss"};
     private SharedPreferences.Editor ManageServiceEditor;
     private Handler handler = new Handler();
@@ -77,10 +84,65 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private Runnable popupTimeoutRunnable;
     private Robot robot;
 
-    private final Semaphore executeSemaphore = new Semaphore(1, true);
+    private final Semaphore taskSemaphore = new Semaphore(1, true);
     private long timeSinceSemaphore = System. currentTimeMillis();
-    private boolean blocking = true;
+    private static boolean blocking = true;
     private static volatile Queue<FuncParamMap> executorQueue = new LinkedList<>();
+
+    private static volatile Queue<FuncParamMap> emergencyExecutorQueue = new LinkedList<>();
+    private final Object queueLock = new Object();
+    private String currentExecutingFunction = null; // To help callbacks identify the current task
+    private Thread taskQueueThread;
+    private static volatile boolean isEmergency = false;
+
+
+    // Helper class for queue items
+
+    /*private String getForegroundApp() {
+
+        UsageStatsManager usageStatsManager = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+        long currentTime = System.currentTimeMillis();
+        // Query stats for the last 5 seconds
+        List<UsageStats> stats = usageStatsManager.queryUsageStats(
+                UsageStatsManager.INTERVAL_BEST,
+                currentTime - 5000,
+                currentTime
+        );
+
+        if (stats == null) return null;
+
+        UsageStats mostRecent = null;
+        for (UsageStats stat : stats) {
+            if (mostRecent == null || stat.getLastTimeUsed() > mostRecent.getLastTimeUsed()) {
+                mostRecent = stat;
+            }
+        }
+        return mostRecent != null ? mostRecent.getPackageName() : null;
+    }*/
+    public String getForegroundApp(Context context) {
+        String currentApp = null;
+        UsageStatsManager usm = (UsageStatsManager) context.getSystemService(Context.USAGE_STATS_SERVICE);
+        long time = System.currentTimeMillis();
+        // Query stats for the last minute
+        List<UsageStats> stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, time - 60 * 1000, time);
+        if (stats != null && !stats.isEmpty()) {
+            UsageStats recentStats = null;
+            for (UsageStats usageStats : stats) {
+                if (recentStats == null || usageStats.getLastTimeUsed() > recentStats.getLastTimeUsed()) {
+                    recentStats = usageStats;
+                }
+            }
+            if (recentStats != null) {
+                try{
+                    currentApp = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(recentStats.getPackageName(), 0)).toString();
+                }catch(Exception e){
+                    e.printStackTrace();
+                }
+                //currentApp = recentStats.getPackageName();
+            }
+        }
+        return currentApp;
+    }
 
 
     @Override
@@ -88,7 +150,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
         robot.addOnGoToLocationStatusChangedListener(RoboConnectService.this);
         robot.addOnFaceRecognizedListener(RoboConnectService.this);
-        robot.addAsrListener(RoboConnectService.this);
+
 
         // Get a list of all installed apps
         List<PackageInfo> packageInfos = getPackageManager().getInstalledPackages(0);
@@ -98,7 +160,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         for (PackageInfo packageInfo : packageInfos) {
             String packageName = packageInfo.packageName;
             Intent launchIntent = getPackageManager().getLaunchIntentForPackage(packageName);
-            if (launchIntent == null || packageName.equals (getPackageName() )) {
+            if (launchIntent == null) {
                 continue;
             }
             appNamesPackagePair.put(packageInfo.applicationInfo.loadLabel(getPackageManager()).toString(), packageName);
@@ -122,7 +184,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 locationListToSend.append(location).append(",");
             }
         }
-        Log.d("apps", AppListToSend.toString().split(",")[0]);
+        //Log.d("apps", AppListToSend.toString().split(",")[0]);
+
 
         mqttHandler.addNode("serviceHandler", "Service Handler", "Handler");
         mqttHandler.addProperty("serviceHandler", "serviceApp", "App", "enum", AppListToSend.toString(), 2, messageListener);
@@ -133,6 +196,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         mqttHandler.addProperty("serviceHandler", "serviceTellUser", "Tell User", "string", "", 2, messageListener);
         mqttHandler.addProperty("serviceHandler", "serviceAskUser", "Ask User", "string", "", 2, messageListener);
         mqttHandler.addProperty("serviceHandler", "serviceBlocking", "Blocking", "enum", "on,off", 2, messageListener);
+        mqttHandler.addProperty("serviceHandler", "serviceEmergencyOverride", "Emergency Override", "enum", "on,off", 2, messageListener);
 
         mqttHandler.addNode("statusHandler", "Status Handler", "Handler");
         mqttHandler.addProperty("statusHandler", "batteryStatus", "Battery Status", "string", "");
@@ -154,26 +218,40 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         //mqttHandler.MqttPublish("/serviceHandler/App", AppListToSend.toString(), 1, true);
         //mqttHandler.MqttPublish("/serviceHandler/serviceGoTo", locationListToSend.toString(), 1, true);
         //mqttHandler.MqttPublish("/serviceHandler/serviceFollowMe", "", 1, true);
-        //mqttHandler.MqttPublish("/serviceHandler/serviceFaceRecognition", "ON=ON,OFF=OFF", 1, true);
-        mqttHandler.MqttPublish("/statusHandler/batteryStatus", "" + Objects.requireNonNull(robot.getBatteryData()).getBatteryPercentage(), 1, true);
+        //mqttHandler.MqttPublish("/serviceHandler/serviceEmergencyOverride", "off", 1, true);
+        //mqttHandler.MqttPublish("/statusHandler/batteryStatus", "" + Objects.requireNonNull(robot.getBatteryData()).getBatteryPercentage(), 1, true);
+        mqttHandler.MqttPublish("/serviceHandler/serviceEmergencyOverride", "off", 1, true);
 
 
-        /*handler.postDelayed(new Runnable() {
+
+        handler.postDelayed(new Runnable() {
             @Override
             public void run() {
                 try {
                     String mqttMessage = "";
                     if(mqttHandler.isConnected())
-                        mqttHandler.MqttPublish("Robot/Ping", mqttMessage,1, false);
+                        try{
+                            mqttHandler.MqttPublish("/statusHandler/batteryStatus", "" + Objects.requireNonNull(robot.getBatteryData()).getBatteryPercentage(), 1, true);
+                            String getApp = getForegroundApp(RoboConnectService.this);
+                            if (getApp != null && !getApp.equals(currentApp) ) {
+                                currentApp = getApp;
+                                Log.i("ForegroundApp", "Current app: " + currentApp);
+                                mqttHandler.MqttPublish("/serviceHandler/serviceApp", currentApp, 1, true);
+                                // Do something with the app name
+                            }
+                        }catch(Exception e){
+                            e.printStackTrace();
+                        }
+
 
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
 
                 // Reschedule the ping.
-                handler.postDelayed(this, 4500);
+                handler.postDelayed(this, 15000);
             }
-        }, 4500);*/
+        }, 15000);
 
         // Start the service.
         return Service.START_STICKY;
@@ -315,76 +393,101 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     // if something happened to stop the execution, go to last location instruction after user interaction instruction to prevent redoing the tasks
     // and start executing the list
     // because of how instruction are added and executed in a fragmented manner, it is difficult to know when an error occurred and that's the main thing to implement here
-    // may be solved with an implementation with acquireSemaphore(<functionName>) and releaseSemaphore with(<functionName>) with global function name is a great idea to ensure that
+    // may be solved with an implementation with acquireTaskSemaphore(<functionName>) and releaseTaskSemaphore with(<functionName>) with global function name is a great idea to ensure that
     // semaphore is released by the same function as it is acquired by
     // ---if semaphore is released by a timeout or any other function, error occurred in execution
     // may be due to user interaction
     IMqttMessageListener messageListener = (topic, message) -> {
-        try{
-            Log.d(topic, message.toString());
-            String functionName = topic.toString().trim().split("/")[3].trim();
-            if(executorQueue.isEmpty()){
-                executorQueue.add(new FuncParamMap(functionName, message.toString().trim()));
-                new Thread(() -> {
-                    executeQueueFunctions();
-                }).start();
+        Log.d(TAG, "MQTT Message Received - Topic: " + topic + ", Message: " + message);
+        try {
+            String[] topicParts = topic.trim().split("/");
+            if (topicParts.length > 3) { // Ensure topic structure is as expected
+                String functionName = topicParts[3].trim();
+                if(functionName.equals("serviceEmergencyOverride") && message.toString().trim().equalsIgnoreCase("on")){
+                    isEmergency = true;
+                    Log.d(TAG, "Emergency override: queue cleared");
+                    executorQueue.clear();
+                    releaseTaskSemaphore("serviceEmergencyOverride");
+                    taskQueueThread.interrupt();
+                    return;
+                }
+                FuncParamMap newTask = new FuncParamMap(functionName, message.toString().trim());
 
-            }else{
-                executorQueue.add(new FuncParamMap(functionName, message.toString().trim()));
+
+                //executorQueue.add(newTask);
+                Log.d(TAG, "Task added to queue: " + functionName);
+                if(executorQueue.isEmpty()){
+                    executorQueue.add(newTask);
+                    taskQueueThread = new Thread(this::processTaskQueue);
+                    taskQueueThread.start();
+                }else{
+                        executorQueue.add(newTask);
+                }
+            } else {
+                Log.w(TAG, "Received message on unexpected topic structure: " + topic);
             }
-
-
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.e(TAG, "Error handling MQTT message", e);
         }
     };
 
 
-    private void executeQueueFunctions(){
-        if (!executorQueue.isEmpty()) {
-            // Remove the element from the front of the queue and print it
-            FuncParamMap funcParamset = executorQueue.poll();
-            assert funcParamset != null;
-            String function = funcParamset.function;
-            String parameter = funcParamset.parameter;
+    private void processTaskQueue(){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
+        while (!executorQueue.isEmpty()) {
 
             try {
-                acquireSemaphore();
-                currentFunction = function;
-                // Get the method by name
-                Method method = this.getClass().getDeclaredMethod(function, String.class);
+                // Remove the element from the front of the queue and print it
+                FuncParamMap taskToExecute = null;
+                    taskToExecute = executorQueue.poll(); // Get the next task from the queue
 
-                // Invoke the method with parameters
-                method.invoke(this, parameter);
+                if (taskToExecute != null) {
+                    String function = taskToExecute.function;
+                    String parameter = taskToExecute.parameter;
+                    acquireTaskSemaphore(function);
+                    if (isEmergency) {
+                        isEmergency = false;
+                        mqttHandler.MqttPublish("/serviceHandler/serviceEmergencyOverride", "off", 1, true);
+                        //releaseTaskSemaphore("serviceEmergencyOverride");
+                        break;
+                    }
+                    currentFunction = function;
+                    // Get the method by name
+                    Method method = this.getClass().getDeclaredMethod(function, String.class);
+
+                    // Invoke the method with parameters
+                    method.invoke(this, parameter);
+                }
             } catch (Exception e) {
                 e.printStackTrace();
-                releaseSemaphore();
+                releaseTaskSemaphore("processTaskQueue");
             }
-            // Recursively execute the rest of the queue
-            executeQueueFunctions();
         }
     }
 
     private void serviceApp(String appName){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try {
             Log.d("Launcing App",appName);
             String packagename = appNamesPackagePair.get(appName);
             if(packagename !=null) {
                 Intent launchApp = getPackageManager().getLaunchIntentForPackage(packagename);
                 startActivity(launchApp);
-                releaseSemaphore();
+
+                releaseTaskSemaphore("serviceApp");
             } else {
                 Log.e("Launch App", "The received message doesn't contain a valid app name");
             }
 
         } catch (Exception e) {
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceApp" + "Error");
             e.printStackTrace();
         }
 
     }
 
     private void serviceLaunchSite(String url){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try {
             Log.d("Launcing site",url);
             url = url.trim();
@@ -392,25 +495,27 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 url = "http://" + url;
             Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             startActivity(browserIntent);
-            releaseSemaphore();
+
+            releaseTaskSemaphore("serviceLaunchSite");
         } catch (Exception e) {
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceLaunchSite" + "Error");
             e.printStackTrace();
         }
     }
 
 
     private void serviceLocation(String location){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try{
             Log.d("Go-To Location",location);
             if(robot.getLocations().contains(location.trim())){
                 robot.goTo(location.trim(), false, null, null);
             }else{
                 Log.e("GoTo Service", "unable to find location : " + location + " in current location list");
-                releaseSemaphore();
+                releaseTaskSemaphore("serviceLocation");
             }
         }catch (Exception e){
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceLocation" + "Error");
             e.printStackTrace();
         }
     }
@@ -420,7 +525,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         if (status.equals(OnGoToLocationStatusChangedListener.COMPLETE)) {
             mqttHandler.MqttPublish("/serviceHandler/serviceLocation", location, 1, true);
             if (currentFunction.trim().equalsIgnoreCase("serviceLocation")) {
-                releaseSemaphore();
+                releaseTaskSemaphore("serviceLocation");
                 Log.d("GoTo Service", "semaphore released");
             }
         }
@@ -430,19 +535,20 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
 
     private void serviceFollowMe(String state){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try {
             Log.d("Follow user", state);
             if (state.equalsIgnoreCase("START")) {
                 robot.beWithMe();
-                releaseSemaphore();
+                releaseTaskSemaphore("serviceFollowMe");
                 Log.d("FollowMe", "semaphore released");
             } else if (state.equalsIgnoreCase("ABORT")) {
                 robot.stopMovement();
-                releaseSemaphore();
+                releaseTaskSemaphore("serviceFollowMe");
                 Log.d("FollowMe", "semaphore released");
             }
         } catch (Exception e){
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceFollowMe" + "Error");
             e.printStackTrace();
         }
     }
@@ -456,6 +562,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
 
     private void serviceFaceRecognition(String state){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try{
             Log.d("Face Recognition", state);
             if(state.equalsIgnoreCase("START")){
@@ -463,17 +570,17 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                     robot.startFaceRecognition();
                 }
                 else{
-                    releaseSemaphore();
+                    releaseTaskSemaphore("serviceFaceRecognition");
                     Toast.makeText(RoboConnectService.this, "Please grant permission to use face recognition", Toast.LENGTH_LONG).show();
                 }
 
             }
             else if(state.equalsIgnoreCase("ABORT")){
                 robot.stopFaceRecognition();
-                releaseSemaphore();
+                releaseTaskSemaphore("serviceFaceRecognition");
             }
         } catch (Exception e){
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceFaceRecognition" + "Error");
             e.printStackTrace();
         }
     }
@@ -481,7 +588,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     @Override
     public void onFaceRecognized(@NonNull List<ContactModel> list) {
         if(currentFunction.trim().equalsIgnoreCase("serviceFaceRecognition")){
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceFaceRecognition");
         }
         Log.d("FaceRecognition", "semaphore released");
     }
@@ -490,6 +597,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
 
     private void serviceAskUser(String message){
+        robot.addAsrListener(RoboConnectService.this);
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         //12::what would you like?[button::Tea, coffee]
         Log.d("Ask User", message);
         mqttHandler.MqttPublish("/statusHandler/askUserResult", "-1::waiting for response", 1, true);
@@ -535,7 +644,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                         //close popup when close button is clicked
                         closebtn.setOnClickListener(v -> {
                             dialog.dismiss();
-                            releaseSemaphore();
+                            robot.removeAsrListener(RoboConnectService.this);
+                            mqttHandler.MqttPublish("/statusHandler/askUserResult",  "Warning::2:: Close button pressed.", 1, true);
+                            releaseTaskSemaphore("serviceAskUser");
                         });
 
                         // handler to remove popup after set amount of time
@@ -543,7 +654,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                         popupTimeoutRunnable = () -> {
                             // Hide the popup after the timeout
                             dialog.dismiss();
-                            releaseSemaphore();
+                            robot.removeAsrListener(RoboConnectService.this);
+                            mqttHandler.MqttPublish("/statusHandler/askUserResult",  "Warning::1:: dialog window timed out.", 1, true);
+                            releaseTaskSemaphore("serviceAskUser");
                         };
 
                         //check for a valid input type and display data
@@ -564,7 +677,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                                 Log.d("Button on click", qid + "::" + option);
                                 robot.finishConversation();
                                 dialog.dismiss();
-                                releaseSemaphore();
+                                releaseTaskSemaphore("serviceAskUser");
                                 handler.removeCallbacks(popupTimeoutRunnable);
                             };
 
@@ -617,7 +730,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 Toast.makeText(getApplicationContext(), "RoboConnect: wrong askUser format", Toast.LENGTH_LONG).show();
             }
         } catch (Exception e){
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceAskUser" + "Error");
             Log.e("Error", "Error while displaying dialogue : ", e);
         }
     }
@@ -625,30 +738,32 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
     @Override
     public void onAsrResult(@NonNull String s) {
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try{
             boolean found = false;
-            Log.d("ask user reasult", s);
+            Log.d("ask user result", s);
             for(String option : askUserOptions){
                 if(s.trim().toLowerCase(Locale.getDefault()).contains(option.toLowerCase().trim())) {
                     found = true;
                     robot.finishConversation();
+                    robot.removeAsrListener(RoboConnectService.this);
                     mqttHandler.MqttPublish("/statusHandler/askUserResult", qid + "::" + option.trim(), 1, true);
                     Log.d("asr result", qid + "::" + option);
                     dialog.dismiss();
-                    releaseSemaphore();
+                    releaseTaskSemaphore("onAsrResult");
                     handler.removeCallbacks(popupTimeoutRunnable);
                     break;
                 }
             }
             if(!found){
                 robot.askQuestion("I didn't understood. can you please repeat your answer?");
-               // todo: add OnConversationStatusChangedListener() to release the semaphore if the user didn't answer the question or stops asr
-                // worth adding the releaseSemaphore() to cross button on the in the ask question dialog.
+                // todo: add OnConversationStatusChangedListener() to release the semaphore if the user didn't answer the question or stops asr
+                // worth adding the releaseTaskSemaphore() to cross button on the in the ask question dialog.
                 // then we don't have add the OnConversationStatusChangedListener() as the sempahore will be auto released after 30 secs.
             }
 
         }catch (Exception e){
-            releaseSemaphore();
+            releaseTaskSemaphore("onAsrResult" + "Error");
             e.printStackTrace();
         }
     }
@@ -656,21 +771,24 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
 
     private void serviceTellUser(String message){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try{
 
             robot.speak(TtsRequest.create(message, true));
             //TODO: release sempahore after message delivery
             // doing it with delay right now.
             TimeUnit.SECONDS.sleep(7);
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceTellUser");
         } catch (InterruptedException e){
             Log.d("timeunit", "Interrupted");
+            releaseTaskSemaphore("serviceTellUser" + "Error");
             e.printStackTrace();
         }
 
     }
 
     private void serviceBlocking(String state){
+        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         Log.d("Start Blocking", state);
         try {
             if (state.equalsIgnoreCase("ON")) {
@@ -678,9 +796,10 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             } else if (state.equalsIgnoreCase("OFF")) {
                 blocking = false;
             }
-            releaseSemaphore();
+            releaseTaskSemaphore("serviceBlocking");
         } catch (Exception e){
             e.printStackTrace();
+            releaseTaskSemaphore("serviceBlocking" + "Error");
         }
     }
 
@@ -705,15 +824,47 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
 
 
-    private void acquireSemaphore() throws InterruptedException {
-        executeSemaphore.acquire();
-        if(!blocking){
-            executeSemaphore.release();
+    // --- Custom Semaphore Management ---
+    // Try to acquire. Only call this right before an operation that needs it.
+    private boolean acquireTaskSemaphore(String functionName) {
+        Log.d(TAG, "Attempting to acquire semaphore for: " + functionName);
+        try {
+            if(blocking){
+                // Potentially use a timeout for acquisition if needed, though careful with blocking the processing thread.
+                taskSemaphore.acquire();
+                currentExecutingFunction = functionName; // Set which function holds the semaphore
+                Log.d(TAG, "Semaphore acquired for: " + functionName);
+            }
+            return true;
+        } catch (InterruptedException e) {
+            Log.e(TAG, "Semaphore acquisition interrupted for: " + functionName, e);
+            Thread.currentThread().interrupt(); // Restore interruption status
+            return false;
         }
     }
-    private void releaseSemaphore(){
-        if(executeSemaphore.availablePermits()<1){
-            executeSemaphore.release();
+    // Release semaphore. Only call this when the specific async operation is truly complete or failed.
+    private void releaseTaskSemaphore(String functionName) {
+        if(taskSemaphore.availablePermits() < 1){
+            taskSemaphore.release();
+            if (currentExecutingFunction != null ) {
+                if(currentExecutingFunction.equals(functionName)){
+                    Log.d(TAG, "Semaphore released by: " + functionName);
+                    currentExecutingFunction = null;
+                }
+                else{
+                    // This case is problematic: means semaphore might be released by wrong context or unexpectedly
+                    // If it doesn't match, it means a different function's callback is trying to release a semaphore
+                    // it didn't acquire, or the state is out of sync.
+                    // For safety, only the acquirer should release. If currentExecutingFunction is null, it's an unmatched release.
+                    Log.w(TAG, "Attempted to release semaphore by " + functionName + " but current holder is " + currentExecutingFunction + ". Error in sequential queue execution.");
+                }
+
+            } else {
+                // If no one claims to hold it, but it was acquired
+                // Cautiously release if it seems stuck, but this is risky
+                Log.w(TAG, "Forcefully released semaphore as no function claimed it.");
+
+            }
         }
     }
 
