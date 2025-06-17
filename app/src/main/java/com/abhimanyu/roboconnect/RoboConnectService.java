@@ -51,6 +51,7 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
 import org.eclipse.paho.client.mqttv3.MqttException;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -76,7 +77,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private SharedPreferences.Editor ManageServiceEditor;
     private Handler handler = new Handler();
     private TreeMap<String, String> appNamesPackagePair;
-    private String mqttBaseTopic = "RoboConnect/";
+    private String mqttBaseTopic = "homeassistant/";
     private MqttAsyncClient mqttClient;
     private IMqttToken connectToken;
     private String brokerUri, clientId;
@@ -171,28 +172,40 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             appNamesPackagePair.put(packageInfo.applicationInfo.loadLabel(getPackageManager()).toString(), packageName);
         }
 
-        StringBuilder AppListToSend = new StringBuilder();
-        for (Map.Entry<String, String> node : appNamesPackagePair.entrySet()) {
-            if(node.getKey().equals(appNamesPackagePair.lastKey()))
-                AppListToSend.append(node.getKey());
-            else
-                AppListToSend.append(node.getKey()).append(",");
+        // Create a JSONArray for app names
+        JSONArray appNamesArray = new JSONArray();
+        for (String appName : appNamesPackagePair.keySet()) {
+            appNamesArray.put(appName); // Directly add app name to the JSON array
         }
 
-        StringBuilder locationListToSend = new StringBuilder();
+
+        JSONArray locationListArray = new JSONArray();
         List<String> savedLocations = robot.getLocations();
-        for(String location : savedLocations){
-            if(location.equals(savedLocations.get(savedLocations.size()-1))){
-                locationListToSend.append(location);
-            }
-            else{
-                locationListToSend.append(location).append(",");
-            }
+        for (String location : savedLocations) {
+            locationListArray.put(location); // Add each location to the JSON array
         }
+
         //Log.d("apps", AppListToSend.toString().split(",")[0]);
         try {
-            Map<String, Object> appOptional = Map.of("options", AppListToSend.toString().split(","));
-            JSONObject serviceApp = TemiRobotInfo.createEntity("App", "serviceApp", "set", "state", "select", "availability", null, 1, true, null);
+            Map<String, Object> appOptional = Map.of("options", appNamesArray);
+            Map<String, Object> locationOptional = Map.of("options", locationListArray);
+
+            JSONObject serviceApp = TemiRobotInfo.createEntity("App", "serviceApp", "set", "state", "select",  null, 1, true, appOptional);
+            JSONObject serviceLocation = TemiRobotInfo.createEntity("Location", "serviceLocation", "set", "state", "select", null, 1, true, locationOptional);
+            JSONObject serviceLaunchSite = TemiRobotInfo.createEntity("Launch", "serviceLaunch", "set", "state", "text", null, 1, true, null);
+
+            Log.d(TAG, serviceApp.toString(2));
+            MqttPublish("select/Temi_Robot_--_serviceApp/config", serviceApp.toString(), 1, true);
+            MqttPublish("select/Temi_Robot_--_serviceLocation/config", serviceLocation.toString(), 1, true);
+            MqttPublish("text/Temi_Robot_--_serviceLaunch/config", serviceLaunchSite.toString(), 1, true);
+
+            String currentApp = getForegroundApp(this);
+            if (currentApp != null) MqttPublish("select/Temi_Robot_--_serviceApp/state",getForegroundApp(this), 1, true);
+            MqttPublish("Temi_Robot/availability","online", 1, true);
+            //MqttPublish("select/Temi_Robot_--_serviceLocation/availability","online", 1, false);
+            //MqttPublish("select/Temi_Robot_--_serviceApp/availability","online", 1, false);
+            //mqttClient.subscribe(mqttBaseTopic + "text/Temi_Robot_--_serviceLaunchSite/set", 2);
+
         } catch (JSONException e) {
             throw new RuntimeException(e);
         }
@@ -312,7 +325,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         connectOptions.setMaxInflight(150);
         /* Last will will be used in case of an ungraceful disconnect */
         //Todo: this may create an error on runtime. create private connectOptions and use this keyword and update setWill to that variable
-        //connectOptions.setWill(mqttBaseTopic + "/$state", "lost".getBytes(), 1, false);
+        connectOptions.setWill(mqttBaseTopic + "Temi_Robot/availability", "lost".getBytes(), 1, false);
 
         if(Authentication){
             connectOptions.setUserName(LoginID);
@@ -374,7 +387,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             mqttClient.setCallback(callBack);
             connectToken = mqttClient.connect(connectOptions, null, mqttActionListener);
             connectToken.waitForCompletion();
-            TemiRobotInfo =  new Device(identifiers, DeviceName, "RoboTemi", "TEMI V1", robot.getRoboxVersion(), robot.getSerialNumber());
+            TemiRobotInfo =  new Device(identifiers, DeviceName, "RoboTemi", "TEMI_V1", robot.getRoboxVersion(), robot.getSerialNumber(), null);
 
         } catch (MqttException | JSONException e) {
             throw new RuntimeException(e);
@@ -393,6 +406,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         if(mqttClient.isConnected()){
             try {
                 mqttClient.disconnect();
+                mqttClient.close();
             } catch (MqttException e) {
                 Toast.makeText(this, "Error Disconnecting to service", Toast.LENGTH_LONG).show();
                 throw new RuntimeException(e);
@@ -419,6 +433,9 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 e.printStackTrace();
                 return false;
             }
+        }
+        else{
+            Log.d(TAG, "MqttPublish: Error while publishing");
         }
         return false;
     }
@@ -449,8 +466,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         Log.d(TAG, "MQTT Message Received - Topic: " + topic + ", Message: " + message);
         try {
             String[] topicParts = topic.trim().split("/");
-            if (topicParts.length > 3) { // Ensure topic structure is as expected
-                String functionName = topicParts[3].trim();
+            if (topicParts.length > 2) { // Ensure topic structure is as expected
+                String functionName = topicParts[2].split("_--_")[1].trim();
                 if(functionName.equals("serviceEmergencyOverride") && message.toString().trim().equalsIgnoreCase("on")){
                     isEmergency = true;
                     Log.d(TAG, "Emergency override: queue cleared");

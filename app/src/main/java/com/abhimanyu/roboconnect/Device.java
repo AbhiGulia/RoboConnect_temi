@@ -19,17 +19,6 @@ public class Device {
     private JSONObject deviceData;
     public Device(String[] identifiers, String name,
                   String manufacturer, String model,
-                  String swVersion, String hwVersion) throws JSONException {
-        deviceData =  new JSONObject()
-                .put("ids", new JSONArray(identifiers))
-                .put("name", name)
-                .put("mf", manufacturer)
-                .put("mdl", model)
-                .put("sw", swVersion)
-                .put("hw", hwVersion);
-    }
-    public Device(String[] identifiers, String name,
-                  String manufacturer, String model,
                   String swVersion, String hwVersion, Map<String, Object> optional) throws JSONException {
         deviceData =  new JSONObject()
                 .put("identifiers", new JSONArray(identifiers))
@@ -38,23 +27,25 @@ public class Device {
                 .put("mdl", model)
                 .put("sw", swVersion)
                 .put("hw", hwVersion);
-        addOptionalFields(deviceData, optional);
+        if(optional != null) addOptionalFields(deviceData, optional);
 
     }
 
     // Sensor entity
     public JSONObject createEntity(String name, String uniqueId, String commandTopic,
-                                       String stateTopic, String entityPlatform, String availabilityTopic, JSONObject entityAvailability,
+                                       String stateTopic, String entityPlatform, JSONObject entityAvailability,
                                        int qos, boolean retain, Map<String, Object> optional) throws JSONException {
         if (entityPlatform == null || !SUPPORTED_ENTITY_PLATFORMS.contains(entityPlatform)){
             throw new IllegalArgumentException("Invalid entity platform: " + entityPlatform);
         };
         // Common device metadata
+
+        String unique_id = deviceData.get("name").toString().trim().replace(" ", "_") + "_--_" + uniqueId;
         String baseTopic = "homeassistant";
         JSONObject config = new JSONObject()
-                .put("~", baseTopic + "/" + entityPlatform + "/" + deviceData.get("name") + "_" + uniqueId)
+                .put("~", baseTopic + "/" + entityPlatform + "/" + unique_id)
                 .put("name", name)
-                .put("uniq_id", deviceData.get("name") + "_" + uniqueId)
+                .put("uniq_id", unique_id)
                 .put("dev", deviceData)
                 .put("qos", qos)
                 .put("retain", retain);
@@ -62,7 +53,7 @@ public class Device {
         if(stateTopic != null) config.put("stat_t", "~/" + stateTopic);
         if (commandTopic != null) config.put("cmd_t", "~/" + commandTopic);
         if(entityAvailability != null) config.put("avty", entityAvailability);
-        else if(availabilityTopic != null) config.put("avty_t", "~" + availabilityTopic);
+        else config.put("avty_t", baseTopic + "/" + deviceData.get("name").toString().trim().replace(" ", "_") + "/availability");
         addOptionalFields(config, optional);
         return config;
     }
