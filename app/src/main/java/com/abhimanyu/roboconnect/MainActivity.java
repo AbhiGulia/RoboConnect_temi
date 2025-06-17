@@ -89,7 +89,7 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
         StartServiceButton = findViewById(R.id.StartServiceButton);
 
         //retrieving values from shared preferences
-        DeviceNameEditText.setText(MqttsharedPreferences.getString("DeviceName", ""));
+        DeviceNameEditText.setText(MqttsharedPreferences.getString("DeviceName", robot.getNickName()));
         ProtocolSelection[0] = MqttsharedPreferences.getInt("ProtocolSelection", 0);
         String[] ProtocolList = getResources().getStringArray(R.array.spinner_items);
         ProtocolSelector.setText(ProtocolList[ProtocolSelection[0]]);

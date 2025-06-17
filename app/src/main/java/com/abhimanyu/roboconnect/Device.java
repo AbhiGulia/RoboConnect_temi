@@ -16,7 +16,7 @@ public class Device {
 
     private static final List<String> SUPPORTED_ENTITY_PLATFORMS = Arrays.asList( "binary_sensor", "button", "event", "notify", "number", "select", "sensor", "switch", "text" );
 
-    private static JSONObject deviceData;
+    private JSONObject deviceData;
     public Device(String[] identifiers, String name,
                   String manufacturer, String model,
                   String swVersion, String hwVersion) throws JSONException {
@@ -43,9 +43,9 @@ public class Device {
     }
 
     // Sensor entity
-    public static JSONObject addEntity(String name, String uniqueId, String commandTopic,
+    public JSONObject createEntity(String name, String uniqueId, String commandTopic,
                                        String stateTopic, String entityPlatform, String availabilityTopic, JSONObject entityAvailability,
-                                       JSONObject device, int qos, boolean retain, Map<String, Object> optional) throws JSONException {
+                                       int qos, boolean retain, Map<String, Object> optional) throws JSONException {
         if (entityPlatform == null || !SUPPORTED_ENTITY_PLATFORMS.contains(entityPlatform)){
             throw new IllegalArgumentException("Invalid entity platform: " + entityPlatform);
         };
@@ -55,19 +55,18 @@ public class Device {
                 .put("~", baseTopic + "/" + entityPlatform + "/" + deviceData.get("name") + "_" + uniqueId)
                 .put("name", name)
                 .put("uniq_id", deviceData.get("name") + "_" + uniqueId)
-                .put("stat_t", "~" + stateTopic)
-                .put("dev", device)
+                .put("dev", deviceData)
                 .put("qos", qos)
                 .put("retain", retain);
 
-
-        if (commandTopic != null) config.put("cmd_t", "~" + commandTopic);
+        if(stateTopic != null) config.put("stat_t", "~/" + stateTopic);
+        if (commandTopic != null) config.put("cmd_t", "~/" + commandTopic);
         if(entityAvailability != null) config.put("avty", entityAvailability);
         else if(availabilityTopic != null) config.put("avty_t", "~" + availabilityTopic);
         addOptionalFields(config, optional);
         return config;
     }
-    public static JSONObject entityAvailability(String payload_available, String payload_not_available, String topic) throws JSONException {
+    public JSONObject entityAvailability(String payload_available, String payload_not_available, String topic) throws JSONException {
         JSONObject availability = new JSONObject()
                 .put("topic", topic);
         if(payload_available != null) availability.put("pl_avail", payload_available);
