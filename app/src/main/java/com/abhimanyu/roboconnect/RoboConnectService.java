@@ -199,7 +199,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             JSONObject serviceFollowMe = TemiRobotInfo.createEntity("Follow Me", "serviceFollowMe", "set", "state", "switch", null, 1, false, followMeOptional);
             JSONObject serviceFaceRecognition = TemiRobotInfo.createEntity("Face Recognition", "serviceFaceRecognition", "set", "state", "switch", null, 1, false, followMeOptional);
             JSONObject serviceBlocking = TemiRobotInfo.createEntity("Blocking", "serviceBlocking", "set", "state", "switch", null, 1, false, followMeOptional);
-            JSONObject serviceEmergencyOverride = TemiRobotInfo.createEntity("Emergency Override", "serviceEmergencyOverride", "set", "state", "button", null, 1, false, followMeOptional);
+            JSONObject serviceEmergencyOverride = TemiRobotInfo.createEntity("Emergency Override", "serviceEmergencyOverride", "set", "state", "button", null, 1, false, emergencyOptional);
             JSONObject serviceTellUser = TemiRobotInfo.createEntity("Tell User", "serviceTellUser", "set", "state", "text", null, 1, false, null);
             JSONObject serviceAskUser = TemiRobotInfo.createEntity("Ask User", "serviceAskUser", "set", "state", "text", null, 1, false, AskUserOptional);
 
@@ -217,7 +217,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             MqttPublish("switch/Temi_Robot_--_serviceFollowMe/config", serviceFollowMe.toString(), 1, true);
             MqttPublish("switch/Temi_Robot_--_serviceFaceRecognition/config", serviceFaceRecognition.toString(), 1, true);
             MqttPublish("switch/Temi_Robot_--_serviceBlocking/config", serviceBlocking.toString(), 1, true);
-            MqttPublish("switch/Temi_Robot_--_serviceEmergencyOverride/config", serviceEmergencyOverride.toString(), 1, true);
+            MqttPublish("button/Temi_Robot_--_serviceEmergencyOverride/config", serviceEmergencyOverride.toString(), 1, true);
             MqttPublish("text/Temi_Robot_--_serviceTellUser/config", serviceTellUser.toString(), 1, true);
             MqttPublish("text/Temi_Robot_--_serviceAskUser/config", serviceAskUser.toString(), 1, true);
 
@@ -235,7 +235,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             mqttClient.subscribe(mqttBaseTopic + "switch/Temi_Robot_--_serviceFollowMe/set", 2, messageListener);
             mqttClient.subscribe(mqttBaseTopic + "switch/Temi_Robot_--_serviceFaceRecognition/set", 2, messageListener);
             mqttClient.subscribe(mqttBaseTopic + "switch/Temi_Robot_--_serviceBlocking/set", 2, messageListener);
-            mqttClient.subscribe(mqttBaseTopic + "switch/Temi_Robot_--_serviceEmergencyOverride/set", 2, messageListener);
+            mqttClient.subscribe(mqttBaseTopic + "button/Temi_Robot_--_serviceEmergencyOverride/set", 2, messageListener);
             mqttClient.subscribe(mqttBaseTopic + "text/Temi_Robot_--_serviceTellUser/set", 2, messageListener);
             mqttClient.subscribe(mqttBaseTopic + "text/Temi_Robot_--_serviceAskUser/set", 2, messageListener);
 
@@ -243,7 +243,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
             String currentApp = getForegroundApp(this);
             if (currentApp != null) MqttPublish("select/Temi_Robot_--_serviceApp/state",getForegroundApp(this), 1, true);
-            MqttPublish("switch/Temi_Robot_--_serviceEmergencyOverride/state", "abort", 1, true);
+            MqttPublish("button/Temi_Robot_--_serviceEmergencyOverride/state", "abort", 1, true);
 
             //MqttPublish("select/Temi_Robot_--_serviceLocation/state", r, 1, true);
             MqttPublish("Temi_Robot/availability","online", 1, true);
