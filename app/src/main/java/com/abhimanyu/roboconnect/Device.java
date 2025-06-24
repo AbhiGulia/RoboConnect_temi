@@ -17,9 +17,11 @@ public class Device {
     private static final List<String> SUPPORTED_ENTITY_PLATFORMS = Arrays.asList( "binary_sensor", "button", "event", "notify", "number", "select", "sensor", "switch", "text" );
 
     private JSONObject deviceData;
-    public Device(String[] identifiers, String name,
+    private final String baseTopic;
+    public Device(String baseTopic, String[] identifiers, String name,
                   String manufacturer, String model,
                   String swVersion, String hwVersion, Map<String, Object> optional) throws JSONException {
+        this.baseTopic = baseTopic;
         deviceData =  new JSONObject()
                 .put("identifiers", new JSONArray(identifiers))
                 .put("name", name)
@@ -40,10 +42,9 @@ public class Device {
         };
         // Common device metadata
 
-        String unique_id = deviceData.get("name").toString().trim().replace(" ", "_") + "_--_" + uniqueId;
-        String baseTopic = "homeassistant";
+        String unique_id = deviceData.optString("name").trim().replace(" ", "_") + "_--_" + uniqueId;
         JSONObject config = new JSONObject()
-                .put("~", baseTopic + "/" + entityPlatform + "/" + unique_id)
+                .put("~", this.baseTopic + "/" + entityPlatform + "/" + unique_id)
                 .put("name", name)
                 .put("uniq_id", unique_id)
                 .put("dev", deviceData)
@@ -66,6 +67,10 @@ public class Device {
         return availability;
     }
 
+    public String getDeviceName() {
+        return deviceData.optString("name").trim().replace(" ", "_");
+    }
+
 
     // Helper method for optional fields
     private static void addOptionalFields(JSONObject config, Map<String, Object> optional) throws JSONException {
@@ -75,5 +80,58 @@ public class Device {
             config.put(entry.getKey(), entry.getValue());
         }
     }
+}
+
+class DeviceEntityConfiguration {
+    private final String name;
+    private final String uniqueId;
+    private final String commandTopic;
+    private final String stateTopic;
+    private final String entityPlatform;
+    private final JSONObject entityAvailability;
+    private final int qos;
+    private final boolean retain;
+    private final Map<String, Object> optional;
+    private final String deviceName = RoboConnectService.getDeviceName();
+
+    public DeviceEntityConfiguration(String name, String uniqueId, String commandTopic,
+                               String stateTopic, String entityPlatform,
+                               JSONObject entityAvailability, int qos,
+                               boolean retain, Map<String, Object> optional) {
+        this.name = name;
+        this.uniqueId = uniqueId;
+        this.commandTopic = commandTopic;
+        this.stateTopic = stateTopic;
+        this.entityPlatform = entityPlatform;
+        this.entityAvailability = entityAvailability;
+        this.qos = qos;
+        this.retain = retain;
+        this.optional = optional;
+    }
+
+    // Getters for each field…
+    public String getName() { return name; }
+    public String getUniqueId() { return uniqueId; }
+    public String getCommandTopic() { return commandTopic; }
+    public String getStateTopic() { return stateTopic; }
+    public String getEntityPlatform() { return entityPlatform; }
+    public JSONObject getEntityAvailability() { return entityAvailability; }
+    public int getQos() { return qos; }
+    public boolean isRetain() { return retain; }
+    public Map<String, Object> getOptional() { return optional; }
+    public String getConfigTopic() {
+        return String.format("%s/%s_--_%s/config", entityPlatform, deviceName, uniqueId);
+    }
+
+    public String getSubscribeTopic() {
+        return (commandTopic == null) ? null :
+                String.format("%s/%s_--_%s/set", entityPlatform, deviceName, uniqueId);
+    }
+
+    public String getPublishTopic() {
+        return (stateTopic == null) ? null :
+                String.format("%s/%s_--_%s/state", entityPlatform, deviceName, uniqueId);
+    }
+
 }
 
