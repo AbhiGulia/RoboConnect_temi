@@ -403,6 +403,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         String LoginID = mqttsharedPreferences.getString("LoginID", "");
         String Password = mqttsharedPreferences.getString("Password", "");
 
+        entityConfigs = new HashMap<>();
+
         clientId = DeviceName.trim().replaceAll(" ", "_");
 
         if (clientId.isEmpty() || url.isEmpty() || Port.isEmpty()) {
