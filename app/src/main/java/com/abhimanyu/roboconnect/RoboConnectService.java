@@ -237,7 +237,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 MqttPublish(cfg.getConfigTopic(), configJson.toString(), 1, true);
                 if(cfg.getCommandTopic() != null){
                     //mqttClient.subscribe(mqttBaseTopic + cfg.getEntityPlatform() + "/"+clientId+"_--_" + cfg.getUniqueId() + "/set", 2);
-                    mqttClient.subscribe(mqttBaseTopic + cfg.getSubscribeTopic(), 2);
+                    mqttClient.subscribe(mqttBaseTopic + cfg.getSubscribeTopic(), 2, messageListener);
                 }
                 Log.d(TAG, configJson.toString(2));
             }
@@ -436,12 +436,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             public void connectionLost(Throwable cause) {
                 ManageServiceEditor.putInt("ServiceConnected", 1);
                 ManageServiceEditor.commit();
-                Log.e("RoboConnectService", "Connection lost to Mqtt Broker");
+                Log.d("RoboConnectService", "Connection lost to Mqtt Broker");
             }
 
             @Override
             public void messageArrived(String topic, MqttMessage message) {
-                Log.e("ExtendedCallback", "also gets called");
+                Log.e("ExtendedCallback", "Primary Callback for the mqtt Message not found");
                 // messageHandler(topic, message);
             }
 
