@@ -19,24 +19,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.RoboConnect"
         >
-        <!-- Adding this meta-data is required in order to display this app in temi's launcher app -->
-        <meta-data
-            android:name="com.robotemi.sdk.metadata.SKILL"
-            android:value="@string/app_name" />
-        <meta-data
-            android:name="com.robotemi.sdk.metadata.OPEN_WITHOUT_INTERNET"
-            android:value="true" />
 
-        <meta-data
-            android:name="com.robotemi.sdk.metadata.KIOSK"
-            android:value="true" />
-
-        <meta-data
-            android:name="@string/metadata_permissions"
-            android:value="com.robotemi.permission.face_recognition,
-                           com.robotemi.permission.map,
-                           com.robotemi.permission.settings,
-                           com.robotemi.permission.sequence" />
 
         <receiver
             android:name=".BootReceiver"

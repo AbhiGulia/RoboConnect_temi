@@ -2,18 +2,20 @@ package com.abhimanyu.roboconnect;
 
 import android.app.ActivityManager;
 import android.app.AppOpsManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -25,23 +27,21 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import com.google.android.material.textfield.TextInputLayout;
 
-import com.robotemi.sdk.Robot;
-import com.robotemi.sdk.listeners.OnRobotReadyListener;
 
-public class MainActivity extends AppCompatActivity implements OnRobotReadyListener {
+public class MainActivity extends AppCompatActivity {
 
     final boolean[] Authentication = new boolean[1];
     final int[] ProtocolSelection = new int[1];
     private SharedPreferences MqttsharedPreferences, ManageServiceSharedPreferences;
-    private EditText DeviceNameEditText, urlEditText, PortEditText, LoginEditText, PasswordEditText;
+    private EditText DeviceNameEditText, urlEditText, PortEditText, LoginEditText, PasswordEditText, resultTextView;
     private SwitchCompat TrustCertificatesSwitch, authenticationSwitch;
     private Button StartServiceButton;
     private TextInputLayout LoginTextInputLayout, PasswordTextInputlayout;
     private Handler handler = new Handler();
-    private final Robot robot = Robot.getInstance();
 
     private boolean hasUsageStatsPermission(Context context) {
         AppOpsManager appOps = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
@@ -52,6 +52,19 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
         );
         return mode == AppOpsManager.MODE_ALLOWED;
     }
+
+    private BroadcastReceiver resultReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (RoboConnectService.ACTION_UPDATE_RESULT.equals(intent.getAction())) {
+                String result = intent.getStringExtra(RoboConnectService.EXTRA_RESULT_TEXT);
+                if (resultTextView != null && result != null) {
+                    resultTextView.append(result + "\n"); // Append or setText
+                    Log.d("MainActivity", "Received result: " + result);
+                }
+            }
+        }
+    };
 
 
     @Override
@@ -87,9 +100,10 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
         PasswordTextInputlayout = findViewById(R.id.PasswordTextInputlayout);
         PasswordEditText = findViewById(R.id.PasswordEditText);
         StartServiceButton = findViewById(R.id.StartServiceButton);
+        resultTextView = findViewById(R.id.ResultTextView);
 
         //retrieving values from shared preferences
-        DeviceNameEditText.setText(MqttsharedPreferences.getString("DeviceName", robot.getNickName()));
+        DeviceNameEditText.setText(MqttsharedPreferences.getString("DeviceName", ""));
         ProtocolSelection[0] = MqttsharedPreferences.getInt("ProtocolSelection", 0);
         String[] ProtocolList = getResources().getStringArray(R.array.spinner_items);
         ProtocolSelector.setText(ProtocolList[ProtocolSelection[0]]);
@@ -284,18 +298,18 @@ public class MainActivity extends AppCompatActivity implements OnRobotReadyListe
     }
 
     @Override
-    public void onRobotReady(boolean isReady) {
-        if(isReady){
-            try {
-
-                ActivityInfo activityInfo = getPackageManager().getActivityInfo(this.getComponentName(), PackageManager.GET_META_DATA);
-                // Robot.getInstance().onStart() method may change the visibility of top bar.
-                robot.onStart(activityInfo);
-            } catch (PackageManager.NameNotFoundException e) {
-                e.printStackTrace();
-            }
-        }
+    protected void onStart() {
+        super.onStart();
+        LocalBroadcastManager.getInstance(this).registerReceiver(resultReceiver,
+                new IntentFilter(RoboConnectService.ACTION_UPDATE_RESULT));
     }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        LocalBroadcastManager.getInstance(this).unregisterReceiver(resultReceiver);
+    }
+
 
 
 }

@@ -17,7 +17,6 @@ espresso-core = { group = "androidx.test.espresso", name = "espresso-core", vers
 appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 org-eclipse-paho-client-mqttv3 = { group = "org.eclipse.paho", name = "org.eclipse.paho.client.mqttv3", version.ref = "org-eclipse-paho-client-mqttv3" }
-temisdk = { group = "com.robotemi", name = "sdk", version = "0.10.81" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

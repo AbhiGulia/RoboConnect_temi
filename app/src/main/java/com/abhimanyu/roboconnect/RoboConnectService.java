@@ -18,26 +18,14 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
-import com.robotemi.sdk.BatteryData;
-import com.robotemi.sdk.Robot;
-import com.robotemi.sdk.Robot.AsrListener;
-import com.robotemi.sdk.TtsRequest;
-import com.robotemi.sdk.face.ContactModel;
-import com.robotemi.sdk.face.OnFaceRecognizedListener;
-import com.robotemi.sdk.listeners.OnBatteryStatusChangedListener;
-import com.robotemi.sdk.listeners.OnBeWithMeStatusChangedListener;
-import com.robotemi.sdk.listeners.OnGoToLocationStatusChangedListener;
-import com.robotemi.sdk.listeners.OnRobotReadyListener;
-import com.robotemi.sdk.navigation.listener.OnCurrentPositionChangedListener;
-import com.robotemi.sdk.navigation.model.Position;
-import com.robotemi.sdk.permission.Permission;
+import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 
 import org.eclipse.paho.client.mqttv3.DisconnectedBufferOptions;
@@ -72,7 +60,7 @@ import java.util.concurrent.Semaphore;
 //import me.grantland.widget.AutofitHelper;
 
 
-public class RoboConnectService extends Service implements OnGoToLocationStatusChangedListener, OnFaceRecognizedListener, OnRobotReadyListener, OnCurrentPositionChangedListener, AsrListener, OnBeWithMeStatusChangedListener, OnBatteryStatusChangedListener {
+public class RoboConnectService extends Service {
     private static final String TAG = "RoboConnectService";
     private final String[] MqttProtocol = {"tcp", "ssl", "wss"};
     private SharedPreferences.Editor ManageServiceEditor;
@@ -88,7 +76,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private String qid;
     private String[] askUserOptions;
     private Runnable popupTimeoutRunnable;
-    private Robot robot;
+
+    List<String> savedLocations;
 
     private Device TemiRobotInfo;
 
@@ -104,6 +93,11 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private static volatile boolean isEmergency = false;
 
     private Map<String, DeviceEntityConfiguration> entityConfigs;
+
+    String last_function_call = "";
+
+    public static final String ACTION_UPDATE_RESULT = "com.abhimanyu.roboconnect.UPDATE_RESULT";
+    public static final String EXTRA_RESULT_TEXT = "com.abhimanyu.roboconnect.RESULT_TEXT";
 
     public static String getDeviceName(){
         return clientId;
@@ -133,6 +127,13 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         }
         return mostRecent != null ? mostRecent.getPackageName() : null;
     }*/
+    private void sendResultToActivity(String result) {
+        Intent intent = new Intent(ACTION_UPDATE_RESULT);
+        intent.putExtra(EXTRA_RESULT_TEXT, result);
+        LocalBroadcastManager.getInstance(this).sendBroadcast(intent);
+        Log.d(TAG, "Sent result to activity: " + result);
+    }
+
     private String getForegroundApp(Context context) {
         String currentApp = null;
         UsageStatsManager usm = (UsageStatsManager) context.getSystemService(Context.USAGE_STATS_SERVICE);
@@ -162,9 +163,6 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
 
-        robot.addOnGoToLocationStatusChangedListener(RoboConnectService.this);
-        robot.addOnFaceRecognizedListener(RoboConnectService.this);
-
 
         // Get a list of all installed apps
         List<PackageInfo> packageInfos = getPackageManager().getInstalledPackages(0);
@@ -188,7 +186,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
 
         JSONArray locationListArray = new JSONArray();
-        List<String> savedLocations = robot.getLocations();
+        savedLocations = Arrays.asList("Kitchen", "Bedroom 1", "Bedroom 2", "Bathroom", "Hall", "Drawing room", "Dinning table");
         for (String location : savedLocations) {
             locationListArray.put(location); // Add each location to the JSON array
         }
@@ -237,7 +235,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 MqttPublish(cfg.getConfigTopic(), configJson.toString(), 1, true);
                 if(cfg.getCommandTopic() != null){
                     //mqttClient.subscribe(mqttBaseTopic + cfg.getEntityPlatform() + "/"+clientId+"_--_" + cfg.getUniqueId() + "/set", 2);
-                    mqttClient.subscribe(mqttBaseTopic + cfg.getSubscribeTopic(), 2);
+                    mqttClient.subscribe(mqttBaseTopic + cfg.getSubscribeTopic(), 2, messageListener);
                 }
                 Log.d(TAG, configJson.toString(2));
             }
@@ -352,7 +350,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                     String mqttMessage = "";
                     if(mqttClient.isConnected())
                         try{
-                            MqttPublish(Objects.requireNonNull(entityConfigs.get("batteryStatus")).getPublishTopic(), "" + Objects.requireNonNull(robot.getBatteryData()).getBatteryPercentage(), 1, true);
+                            MqttPublish(Objects.requireNonNull(entityConfigs.get("batteryStatus")).getPublishTopic(), "99", 1, true);
                             String getApp = getForegroundApp(RoboConnectService.this);
                             if (getApp != null && !getApp.equals(currentApp) ) {
                                 currentApp = getApp;
@@ -387,7 +385,6 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     @Override
     public void onCreate() {
 
-        robot = Robot.getInstance();
         // Initialize the service.
         SharedPreferences mqttsharedPreferences = getSharedPreferences("MqttCredentials", MODE_PRIVATE);
         SharedPreferences ManageServiceSharedPreferences = getSharedPreferences("Service_preferences", MODE_PRIVATE);
@@ -395,13 +392,15 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         ManageServiceEditor.putInt("ServiceConnected", 0);
         ManageServiceEditor.commit();
 
-        String DeviceName = mqttsharedPreferences.getString("DeviceName", robot.getNickName());
+        String DeviceName = mqttsharedPreferences.getString("DeviceName", "Temi 1fr343");
         int ProtocolSelection = mqttsharedPreferences.getInt("ProtocolSelection", 0);
         String url = mqttsharedPreferences.getString("url", "");
         String Port = mqttsharedPreferences.getString("Port", "");
         boolean Authentication = mqttsharedPreferences.getBoolean("Authentication", false);
         String LoginID = mqttsharedPreferences.getString("LoginID", "");
         String Password = mqttsharedPreferences.getString("Password", "");
+
+        entityConfigs = new HashMap<>();
 
         clientId = DeviceName.trim().replaceAll(" ", "_");
 
@@ -434,12 +433,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             public void connectionLost(Throwable cause) {
                 ManageServiceEditor.putInt("ServiceConnected", 1);
                 ManageServiceEditor.commit();
-                Log.e("RoboConnectService", "Connection lost to Mqtt Broker");
+                Log.d("RoboConnectService", "Connection lost to Mqtt Broker");
             }
 
             @Override
             public void messageArrived(String topic, MqttMessage message) {
-                Log.e("ExtendedCallback", "also gets called");
+                Log.d("ExtendedCallback", "also gets called");
                 // messageHandler(topic, message);
             }
 
@@ -483,7 +482,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
             mqttClient.setCallback(callBack);
             connectToken = mqttClient.connect(connectOptions, null, mqttActionListener);
             connectToken.waitForCompletion();
-            TemiRobotInfo =  new Device("homeassistant", identifiers, DeviceName, "RoboTemi", "TEMI_V1", robot.getRoboxVersion(), robot.getSerialNumber(), null);
+            TemiRobotInfo =  new Device("homeassistant", identifiers, DeviceName, "RoboTemi", "TEMI_V1", "1.45.7", "491571957661", null);
 
         } catch (MqttException | JSONException e) {
             throw new RuntimeException(e);
@@ -496,9 +495,6 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     @Override
     public void onDestroy() {
         // Stop the service.
-        robot.removeOnGoToLocationStatusChangedListener(RoboConnectService.this);
-        robot.removeOnFaceRecognizedListener(RoboConnectService.this);
-        robot.removeAsrListener(RoboConnectService.this);
         if(mqttClient.isConnected()){
             try {
                 mqttClient.disconnect();
@@ -618,6 +614,8 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
                     // Invoke the method with parameters
                     method.invoke(this, parameter);
+                    last_function_call = function;
+                    Log.e( "processTaskQueue: ", last_function_call);
                 }
             } catch (Exception e) {
                 e.printStackTrace();
@@ -671,37 +669,40 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try{
             Log.d("Go-To Location",location);
-            if(robot.getLocations().contains(location.trim())){
-                robot.goTo(location.trim(), false, null, null);
+            if(savedLocations.contains(location.trim())){
+                try{
+                    boolean hasServiceLocation = false;
+                    for (FuncParamMap task : executorQueue) {
+                        if ("serviceLocation".equalsIgnoreCase(task.function)) {
+                            hasServiceLocation = true;
+                            break;
+                        }
+                    }
+
+
+                    if (hasServiceLocation && !blocking) {
+                        sendResultToActivity("<---SKIPPED--->Robot SKIPPED navigated to: " +location.trim() + ". NON BLOCKING CALL");
+                    }
+                    else{
+                        sendResultToActivity("Robot Successfully navigated to: " +location.trim());
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+
             }else{
-                Log.e("GoTo Service", "unable to find location : " + location + " in current location list");
-                releaseTaskSemaphore("serviceLocation");
+                sendResultToActivity("Unable to find location: " +location.trim());
+                Log.e("GoTo Service", "unable to find location: " + location + " in current location list");
             }
+            releaseTaskSemaphore("serviceLocation");
         }catch (Exception e){
+            sendResultToActivity("Error while navigating to: " +location.trim());
             releaseTaskSemaphore("serviceLocation" + "Error");
             e.printStackTrace();
         }
     }
 
-    @Override
-    public void onGoToLocationStatusChanged(@NonNull String location, @NonNull String status, int descriptionId, @NonNull String description) {
-        if (status.equals(OnGoToLocationStatusChangedListener.COMPLETE)) {
-            MqttPublish(Objects.requireNonNull(entityConfigs.get("serviceLocation")).getPublishTopic(), location, 1, true);
-            if (currentFunction.trim().equalsIgnoreCase("serviceLocation")) {
-                releaseTaskSemaphore("serviceLocation");
-                Log.d("GoTo Service", "semaphore released");
-            }
-        }
-        else if(status.equals(OnGoToLocationStatusChangedListener.ABORT)){
-            //MqttPublish("select/"+clientId+"_--_serviceLocation/state", "Abort", 1, true);
-            Log.e(TAG, "onGoToLocationStatusChanged: error while going to "+  location);
-            if (currentFunction.trim().equalsIgnoreCase("serviceLocation")) {
-                releaseTaskSemaphore("serviceLocation");
-                Log.d("GoTo Service", "semaphore released");
-            }
 
-        }
-    }
 
 
 
@@ -711,26 +712,18 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         try {
             Log.d("Follow user", state);
             if (state.equalsIgnoreCase("START")) {
-                robot.beWithMe();
+                sendResultToActivity("Robot Successfully STARTED following");
                 releaseTaskSemaphore("serviceFollowMe");
                 Log.d("FollowMe", "semaphore released");
             } else if (state.equalsIgnoreCase("ABORT")) {
-                robot.stopMovement();
+                sendResultToActivity("Robot Successfully STOPPED following");
                 releaseTaskSemaphore("serviceFollowMe");
                 Log.d("FollowMe", "semaphore released");
             }
         } catch (Exception e){
+            sendResultToActivity("Error while starting FOLLOWING");
             releaseTaskSemaphore("serviceFollowMe" + "Error");
             e.printStackTrace();
-        }
-    }
-
-    @Override
-    public void onBeWithMeStatusChanged(@NonNull String s) {
-        MqttPublish(Objects.requireNonNull(entityConfigs.get("serviceFollowMe")).getPublishTopic(), s, 1, true);
-        if (currentFunction.equals("serviceFollowMe")) {
-            releaseTaskSemaphore("serviceFollowMe");
-            Log.d("FollowMe", "semaphore released");
         }
     }
 
@@ -741,18 +734,20 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try{
             Log.d("Face Recognition", state);
+            boolean randomValue = (Math.random() < 0.5);
             if(state.equalsIgnoreCase("START")){
-                if (robot.checkSelfPermission(Permission.FACE_RECOGNITION) == Permission.GRANTED) {
-                    robot.startFaceRecognition();
+                sendResultToActivity("Robot Successfully STARTED face recognition");
+                if(randomValue){
+                    sendResultToActivity("Robot Successfully Recognised the face");
                 }
                 else{
-                    releaseTaskSemaphore("serviceFaceRecognition");
-                    Toast.makeText(RoboConnectService.this, "Please grant permission to use face recognition", Toast.LENGTH_LONG).show();
+                    sendResultToActivity("Robot Successfully did not recognise the face");
                 }
+                releaseTaskSemaphore("serviceFaceRecognition");
 
             }
             else if(state.equalsIgnoreCase("ABORT")){
-                robot.stopFaceRecognition();
+                sendResultToActivity("Robot Successfully STOPPED face recognition");
                 releaseTaskSemaphore("serviceFaceRecognition");
             }
         } catch (Exception e){
@@ -761,19 +756,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         }
     }
 
-    @Override
-    public void onFaceRecognized(@NonNull List<ContactModel> list) {
-        if(currentFunction.trim().equalsIgnoreCase("serviceFaceRecognition")){
-            releaseTaskSemaphore("serviceFaceRecognition");
-        }
-        Log.d("FaceRecognition", "semaphore released");
-    }
 
 
 
 
     private void serviceAskUser(String message){
-        robot.addAsrListener(RoboConnectService.this);
+
         //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         //12::what would you like?[button::Tea, coffee]
         Log.d("Ask User", message);
@@ -820,7 +808,6 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                         //close popup when close button is clicked
                         closebtn.setOnClickListener(v -> {
                             dialog.dismiss();
-                            robot.removeAsrListener(RoboConnectService.this);
                             MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(),  "Warning::2:: Close button pressed.", 1, true);
                             releaseTaskSemaphore("serviceAskUser");
                         });
@@ -830,7 +817,6 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                         popupTimeoutRunnable = () -> {
                             // Hide the popup after the timeout
                             dialog.dismiss();
-                            robot.removeAsrListener(RoboConnectService.this);
                             MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(),  "Warning::1:: dialog window timed out.", 1, true);
                             releaseTaskSemaphore("serviceAskUser");
                         };
@@ -851,7 +837,6 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                                 String option = button.getText().toString();
                                 MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(), qid + "::" + option, 1, true);
                                 Log.d("Button on click", qid + "::" + option);
-                                robot.finishConversation();
                                 dialog.dismiss();
                                 releaseTaskSemaphore("serviceAskUser");
                                 handler.removeCallbacks(popupTimeoutRunnable);
@@ -895,7 +880,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
 
                         // Show the dialog
                         dialog.show();
-                        robot.askQuestion(question +  Speechoptions[0]);
+                        if(last_function_call.equalsIgnoreCase("serviceLocation") && !blocking){
+                            sendResultToActivity("<---While Walking--->Robot Successfully asked user:" + question + Speechoptions[0] + ". NON BLOCKING CALL");
+                        }
+                        else{
+                            sendResultToActivity("Robot Successfully asked user:" + question + Speechoptions[0]);
+                        }
                         // Start the timer
                         handler.postDelayed(popupTimeoutRunnable, 30000);
 
@@ -912,45 +902,18 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     }
 
 
-    @Override
-    public void onAsrResult(@NonNull String s) {
-        //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
-        try{
-            boolean found = false;
-            Log.d("ask user result", s);
-            for(String option : askUserOptions){
-                if(s.trim().toLowerCase(Locale.getDefault()).contains(option.toLowerCase().trim())) {
-                    found = true;
-                    robot.finishConversation();
-                    robot.removeAsrListener(RoboConnectService.this);
-                    MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(), qid + "::" + option.trim(), 1, true);
-                    Log.d("asr result", qid + "::" + option);
-                    dialog.dismiss();
-                    releaseTaskSemaphore("onAsrResult");
-                    handler.removeCallbacks(popupTimeoutRunnable);
-                    break;
-                }
-            }
-            if(!found){
-                robot.askQuestion("I didn't understood. can you please repeat your answer?");
-                // todo: add OnConversationStatusChangedListener() to release the semaphore if the user didn't answer the question or stops asr
-                // worth adding the releaseTaskSemaphore() to cross button on the in the ask question dialog.
-                // then we don't have add the OnConversationStatusChangedListener() as the sempahore will be auto released after 30 secs.
-            }
-
-        }catch (Exception e){
-            releaseTaskSemaphore("onAsrResult" + "Error");
-            e.printStackTrace();
-        }
-    }
 
 
 
     private void serviceTellUser(String message){
         //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         try{
-
-            robot.speak(TtsRequest.create(message, true));
+            if(last_function_call.equalsIgnoreCase("serviceLocation") && !blocking){
+                sendResultToActivity("<---While Walking--->Robot Successfully told user: " + message + ". NON BLOCKING CALL");
+            }
+            else{
+                sendResultToActivity("Robot Successfully told user: " + message);
+            }
             //TODO: release sempahore after message delivery
             // doing it with delay right now.
             TimeUnit.SECONDS.sleep(7);
@@ -967,10 +930,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         //String currentMethodName = Thread.currentThread().getStackTrace()[1].getMethodName();
         Log.d("Start Blocking", state);
         try {
-            if (state.equalsIgnoreCase("ON")) {
+            if (state.equalsIgnoreCase("start")) {
                 blocking = true;
-            } else if (state.equalsIgnoreCase("OFF")) {
+                sendResultToActivity("Robot Successfully STARTED blocking");
+            } else if (state.equalsIgnoreCase("abort")) {
                 blocking = false;
+                sendResultToActivity("Robot Successfully STOPPED blocking");
             }
             releaseTaskSemaphore("serviceBlocking");
         } catch (Exception e){
@@ -979,24 +944,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         }
     }
 
-    @Override
-    public void onCurrentPositionChanged(@NonNull Position position) {
-        MqttPublish(Objects.requireNonNull(entityConfigs.get("PositionStatus")).getPublishTopic(), position.toString(), 1, true);
-    }
 
-    @Override
-    public void onBatteryStatusChanged(@Nullable BatteryData batteryData) {
-        if (batteryData == null) {
-            MqttPublish(Objects.requireNonNull(entityConfigs.get("batteryStatus")).getPublishTopic(), "Error while reading battery data", 1, true);
-        }
-        else if(batteryData.isCharging()){
-            MqttPublish(Objects.requireNonNull(entityConfigs.get("batteryStatus")).getPublishTopic(), "" + batteryData.getBatteryPercentage() + " % and charging.", 1, true);
-        }
-        else {
-            MqttPublish(Objects.requireNonNull(entityConfigs.get("batteryStatus")).getPublishTopic(), "" + batteryData.getBatteryPercentage() + " % and not charging.", 1, true);
-        }
-
-    }
 
 
 
@@ -1050,10 +998,6 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         }
     }
 
-    @Override
-    public void onRobotReady(boolean b) {
-
-    }
 
 
 

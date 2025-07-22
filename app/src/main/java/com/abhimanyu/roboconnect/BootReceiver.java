@@ -10,22 +10,15 @@ import android.content.SharedPreferences;
 import android.util.Log;
 //import android.widget.Toast;
 
-import com.robotemi.sdk.Robot;
-import com.robotemi.sdk.listeners.OnRobotReadyListener;
 
 import java.util.Objects;
 
-public class BootReceiver extends BroadcastReceiver implements OnRobotReadyListener {
+public class BootReceiver extends BroadcastReceiver {
     Context context;
     @Override
     public void onReceive(Context context, Intent intent) {
         this.context = context;
         Log.d("BOOT", "device booted");
-        Robot.getInstance().addOnRobotReadyListener(this);
-    }
-
-    @Override
-    public void onRobotReady(boolean isReady) {
         try{
             SharedPreferences ManageServiceSharedPreferences = context.getSharedPreferences("Service_preferences", MODE_PRIVATE);
             // Start the service when the device boots up
@@ -38,9 +31,8 @@ public class BootReceiver extends BroadcastReceiver implements OnRobotReadyListe
             }
         } catch(Exception e){
             e.printStackTrace();
-        } finally {
-            Robot.getInstance().removeOnRobotReadyListener(this);
         }
     }
+
 }
 
