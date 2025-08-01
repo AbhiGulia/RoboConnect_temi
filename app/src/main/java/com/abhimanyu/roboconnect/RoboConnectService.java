@@ -85,7 +85,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
     private static String clientId;
     private String currentApp = "", currentLocation = "", currentFunction = "";
     private Dialog dialog;
-    private String qid;
+    private String qid, ask_user_input_type;
     private String[] askUserOptions;
     private Runnable popupTimeoutRunnable;
     private Robot robot;
@@ -510,11 +510,12 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                 throw new RuntimeException(e);
             }
         }
-        super.onDestroy();
+
         ManageServiceEditor.putInt("ServiceConnected", 0);
         ManageServiceEditor.commit();
         Toast.makeText(this, "Service Destroyed", Toast.LENGTH_SHORT).show();
         Log.e("RoboConnect service","Service Destroyed");
+        super.onDestroy();
     }
 
     public boolean MqttPublish(String topic, String msg, int qos , boolean retained){
@@ -781,14 +782,14 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         Log.d("Ask User", message);
         MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(), "-1::waiting for response", 1, true);
         try{
-            String[] parts = message.split("::|\\[|\\]|::");
+            String[] parts = message.split("::|\\[|]");
 
             // check if valid format
             if(parts.length == 4){
 
                 qid = parts[0].trim(); // The first part is the question id
                 String question = parts[1].trim(); // The second part is the question
-                String type = parts[2].trim(); // The third part is the question type
+                ask_user_input_type = parts[2].trim(); // The third part is the question type
                 askUserOptions = parts[3].split(","); // The remaining parts are the options
                 final String[] Speechoptions = {" "};
                 handler.post(new Runnable() {
@@ -838,7 +839,7 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                         };
 
                         //check for a valid input type and display data
-                        if(type.equalsIgnoreCase("button") || type.equalsIgnoreCase("buttons") ){ // buttons for options
+                        if(ask_user_input_type.equalsIgnoreCase("button") || ask_user_input_type.equalsIgnoreCase("buttons") ){ // buttons for options
                             if (askUserOptions.length > 1) {
                                 String lastItem = askUserOptions[askUserOptions.length - 1];
                                 String[] allButLast = Arrays.copyOf(askUserOptions, askUserOptions.length - 1);
@@ -881,19 +882,57 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
                                 inputLayout.addView(button);
                             }
                         }
-                        else if(type.equalsIgnoreCase("likecart")){
-                            // Check if the second item is a valid range
-                            if (askUserOptions.length == 2 ) {
-                                int min = Integer.parseInt(askUserOptions[0]);
-                                int max = Integer.parseInt(askUserOptions[1]);
+                        else if(ask_user_input_type.equalsIgnoreCase("chat")){
+                            if(askUserOptions[0].equalsIgnoreCase("end") || askUserOptions[0].equalsIgnoreCase("stop")){
+                                robot.finishConversation();
+                                robot.removeAsrListener(RoboConnectService.this);
+                                FuncParamMap newTask = new FuncParamMap("serviceTellUser", question.toLowerCase().trim());
+                                executorQueue.add(newTask);
+                                releaseTaskSemaphore("serviceAskUser");
+                                return;
                             }
                         }
-                        else if(type.equalsIgnoreCase("list")){ // single option from long list
+                        else if(ask_user_input_type.equalsIgnoreCase("slider") ){ // to implement both slider and likert
+                            int min = 0,max = 0;
+                            double step = 1;
+                            if(askUserOptions.length == 1){
+                                max = Integer.parseInt(askUserOptions[0]);
+                            }
+                            else if (askUserOptions.length == 2 ) {
+                                min = Integer.parseInt(askUserOptions[0]);
+                                max = Integer.parseInt(askUserOptions[1]);
+                            }
+                            else if (askUserOptions.length == 3) {
+                                min = Integer.parseInt(askUserOptions[0]);
+                                max = Integer.parseInt(askUserOptions[1]);
+                                step = Double.parseDouble(askUserOptions[2]);
+                            }
+                        }
+                        else if(ask_user_input_type.equalsIgnoreCase("rangeSlider")){
+                            int min = 0,max = 0;
+                            double step = 1;
+                            if(askUserOptions.length == 1){
+                                max = Integer.parseInt(askUserOptions[0]);
+                            }
+                            else if (askUserOptions.length == 2 ) {
+                                min = Integer.parseInt(askUserOptions[0]);
+                                max = Integer.parseInt(askUserOptions[1]);
+                            }
+                            else if (askUserOptions.length == 3) {
+                                min = Integer.parseInt(askUserOptions[0]);
+                                max = Integer.parseInt(askUserOptions[1]);
+                                step = Double.parseDouble(askUserOptions[2]);
+                            }
+                        }
+
+                        else if(ask_user_input_type.equalsIgnoreCase("list")){ // single option from long list
 
                         }
-                        else if(type.equalsIgnoreCase("checkbox")){ // multiple options
+                        else if(ask_user_input_type.equalsIgnoreCase("checkbox")){ // multiple options
                             // add a submit button
                         }
+
+
 
                         // Show the dialog
                         dialog.show();
@@ -920,26 +959,37 @@ public class RoboConnectService extends Service implements OnGoToLocationStatusC
         try{
             boolean found = false;
             Log.d("ask user result", s);
-            for(String option : askUserOptions){
-                if(s.trim().toLowerCase(Locale.getDefault()).contains(option.toLowerCase().trim())) {
-                    found = true;
+            if(ask_user_input_type.equalsIgnoreCase("chat")){
+                if(askUserOptions[0].equalsIgnoreCase("start") || askUserOptions[0].equalsIgnoreCase("continue") || askUserOptions[0].equalsIgnoreCase("begin")){
                     robot.finishConversation();
                     robot.removeAsrListener(RoboConnectService.this);
-                    MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(), qid + "::" + option.trim(), 1, true);
-                    Log.d("asr result", qid + "::" + option);
+                    MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(), qid + "::" + s.trim(), 1, true);
+                    Log.d("asr result", qid + "::" + s.trim());
                     dialog.dismiss();
                     releaseTaskSemaphore("onAsrResult");
                     handler.removeCallbacks(popupTimeoutRunnable);
-                    break;
+                }
+            } else{
+                for(String option : askUserOptions){
+                    if(s.trim().toLowerCase(Locale.getDefault()).contains(option.toLowerCase().trim())) {
+                        found = true;
+                        robot.finishConversation();
+                        robot.removeAsrListener(RoboConnectService.this);
+                        MqttPublish(Objects.requireNonNull(entityConfigs.get("askUserResult")).getPublishTopic(), qid + "::" + option.trim(), 1, true);
+                        Log.d("asr result", qid + "::" + option);
+                        dialog.dismiss();
+                        releaseTaskSemaphore("onAsrResult");
+                        handler.removeCallbacks(popupTimeoutRunnable);
+                        break;
+                    }
+                }
+                if(!found){
+                    robot.askQuestion("I didn't understood. can you please repeat your answer?");
+                    // todo: add OnConversationStatusChangedListener() to release the semaphore if the user didn't answer the question or stops asr
+                    // worth adding the releaseTaskSemaphore() to cross button on the in the ask question dialog.
+                    // then we don't have add the OnConversationStatusChangedListener() as the sempahore will be auto released after 30 secs.
                 }
             }
-            if(!found){
-                robot.askQuestion("I didn't understood. can you please repeat your answer?");
-                // todo: add OnConversationStatusChangedListener() to release the semaphore if the user didn't answer the question or stops asr
-                // worth adding the releaseTaskSemaphore() to cross button on the in the ask question dialog.
-                // then we don't have add the OnConversationStatusChangedListener() as the sempahore will be auto released after 30 secs.
-            }
-
         }catch (Exception e){
             releaseTaskSemaphore("onAsrResult" + "Error");
             e.printStackTrace();
