@@ -1,27 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:autofit="http://schemas.android.com/apk/res-auto"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:padding="16dp">
 
-    <me.grantland.widget.AutofitTextView
+    <androidx.appcompat.widget.AppCompatTextView
         android:id="@+id/askUser_textView"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_centerInParent="true"
         android:layout_marginBottom="30dp"
         android:gravity="center"
-        android:singleLine="false"
         android:textAlignment="center"
-        android:textSize="100dp"
         android:maxLines="4"
-        autofit:layout_constraintBottom_toTopOf="@+id/askUser_inputLayout"
-        autofit:layout_constraintTop_toTopOf="parent"
-        autofit:layout_constraintVertical_bias="0.0"
-        autofit:minTextSize="8sp"
-        tools:layout_editor_absoluteX="-515dp" />
+
+        app:autoSizeTextType="uniform"
+        app:autoSizeMinTextSize="8sp"
+        app:autoSizeMaxTextSize="100sp"
+        app:autoSizeStepGranularity="2sp"
+
+        app:layout_constraintBottom_toTopOf="@+id/askUser_inputLayout"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintVertical_bias="0.0" />
 
     <LinearLayout
         android:id="@+id/askUser_inputLayout"
@@ -31,9 +33,9 @@
         android:layout_centerInParent="true"
         android:layout_marginBottom="30dp"
         android:orientation="horizontal"
-        autofit:layout_constraintBottom_toTopOf="@+id/buttonLayout"
-        autofit:layout_constraintEnd_toEndOf="parent"
-        autofit:layout_constraintStart_toStartOf="parent" />
+        app:layout_constraintBottom_toTopOf="@+id/buttonLayout"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <LinearLayout
         android:id="@+id/buttonLayout"
@@ -43,15 +45,15 @@
         android:layout_centerHorizontal="true"
         android:layout_marginBottom="30dp"
         android:orientation="horizontal"
-        autofit:layout_constraintBottom_toBottomOf="parent"
-        autofit:layout_constraintEnd_toEndOf="parent"
-        autofit:layout_constraintStart_toStartOf="parent"
-        >
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
         <Button
             android:id="@+id/askUser_submit_button"
             android:layout_width="160dp"
             android:layout_height="65dp"
-            android:text="@string/submit"
+            android:text="Submit"
             android:layout_marginRight="150dp"
             android:visibility="gone"
             android:textSize="30dp" />
@@ -60,7 +62,7 @@
             android:id="@+id/askUser_close_button"
             android:layout_width="160dp"
             android:layout_height="65dp"
-            android:text="@string/close"
+            android:text="Close"
             android:textSize="30dp" />
 
     </LinearLayout>
